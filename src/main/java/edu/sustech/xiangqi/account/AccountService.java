@@ -5,6 +5,7 @@ import edu.sustech.xiangqi.persistence.LocalFiles;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -24,15 +25,15 @@ public final class AccountService {
         }
         Files.createDirectories(file.getParent());
         synchronized (AccountService.class) {
-            try (var channel = FileChannel.open(file.resolveSibling("accounts.lock"),
+            try (FileChannel channel = FileChannel.open(file.resolveSibling("accounts.lock"),
                     StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-                 var lock = channel.lock()) {
+                 FileLock lock = channel.lock()) {
                 Properties accounts = read();
                 if (accounts.containsKey(username)) {
                     throw new IllegalArgumentException("用户名已存在。");
                 }
                 accounts.setProperty(username, new String(password));
-                var output = new ByteArrayOutputStream();
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
                 accounts.store(output, null);
                 LocalFiles.write(file, output.toByteArray());
             }
