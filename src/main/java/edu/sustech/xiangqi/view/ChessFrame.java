@@ -3,6 +3,7 @@ package edu.sustech.xiangqi.view;
 import edu.sustech.xiangqi.account.AccountService.Session;
 import edu.sustech.xiangqi.controller.ChessController;
 import edu.sustech.xiangqi.model.Board;
+import edu.sustech.xiangqi.model.ChessManual;
 import edu.sustech.xiangqi.persistence.SaveRepository;
 
 import javax.swing.*;
@@ -11,6 +12,10 @@ import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridBagLayout;
 import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public final class ChessFrame extends JFrame {
     private static final long serialVersionUID = 1L;
@@ -78,9 +83,12 @@ public final class ChessFrame extends JFrame {
                 controller.refreshGame();
             }
         });
+        JButton importButton = new JButton("导入棋谱");
+        importButton.addActionListener(event -> importManual());
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 0));
         controls.setOpaque(false);
         controls.add(restart);
+        controls.add(importButton);
         controls.add(resign);
         controls.add(draw);
         JPanel information = new JPanel(new BorderLayout(0, 6));
@@ -131,6 +139,32 @@ public final class ChessFrame extends JFrame {
     private boolean confirm(String message) {
         return JOptionPane.showConfirmDialog(this, message, "确认", JOptionPane.YES_NO_OPTION)
                 == JOptionPane.YES_OPTION;
+    }
+
+    // 棋谱导入：选择文本文件，逐步重放校验成功后一次性替换当前局面
+    private void importManual() {
+        JFileChooser chooser = new JFileChooser();
+        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        try {
+            Path path = chooser.getSelectedFile().toPath();
+            byte[] bytes = Files.readAllBytes(path);
+            String text = new String(bytes, StandardCharsets.UTF_8);
+            // 兼容 Windows 记事本另存的 GBK/ANSI 文本
+            if (text.indexOf('\uFFFD') >= 0) {
+                text = new String(bytes, Charset.forName("GBK"));
+            }
+            ChessManual.ImportResult result = ChessManual.importTo(board, text);
+            controller.refreshGame();
+            JOptionPane.showMessageDialog(this, result.getMessage(),
+                    result.isSuccess() ? "导入成功" : "导入失败",
+                    result.isSuccess() ? JOptionPane.INFORMATION_MESSAGE
+                            : JOptionPane.ERROR_MESSAGE);
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "读取棋谱失败：" + ex.getMessage(),
+                    "导入失败", JOptionPane.ERROR_MESSAGE);
+        }
     }
 
     private void showError(IOException error) {
