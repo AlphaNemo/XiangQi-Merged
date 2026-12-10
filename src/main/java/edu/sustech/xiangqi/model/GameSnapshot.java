@@ -173,24 +173,16 @@ public final class GameSnapshot {
         if (p == null) {
             return '.';
         }
-        char code;
-        if (p instanceof GeneralPiece) {
-            code = 'K';
-        } else if (p instanceof AdvisorPiece) {
-            code = 'A';
-        } else if (p instanceof ElephantPiece) {
-            code = 'E';
-        } else if (p instanceof HorsePiece) {
-            code = 'N';
-        } else if (p instanceof RookPiece) {
-            code = 'R';
-        } else if (p instanceof CannonPiece) {
-            code = 'C';
-        } else if (p instanceof SoldierPiece) {
-            code = 'P';
-        } else {
-            throw bad("未知棋子类型");
-        }
+        char code = switch (p) {
+            case GeneralPiece generalPiece -> 'K';
+            case AdvisorPiece advisorPiece -> 'A';
+            case ElephantPiece elephantPiece -> 'E';
+            case HorsePiece horsePiece -> 'N';
+            case RookPiece rookPiece -> 'R';
+            case CannonPiece cannonPiece -> 'C';
+            case SoldierPiece soldierPiece -> 'P';
+            default -> throw bad("未知棋子类型");
+        };
         return p.isRed() ? Character.toUpperCase(code) : Character.toLowerCase(code);
     }
 
@@ -199,15 +191,15 @@ public final class GameSnapshot {
             return null;
         }
         boolean red = Character.isUpperCase(ch);
-        switch (Character.toUpperCase(ch)) {
-            case 'K': return new GeneralPiece(red);
-            case 'A': return new AdvisorPiece(red);
-            case 'E': return new ElephantPiece(red);
-            case 'N': return new HorsePiece(red);
-            case 'R': return new RookPiece(red);
-            case 'C': return new CannonPiece(red);
-            case 'P': return new SoldierPiece(red);
-            default: throw bad("无效棋子代码: " + ch);
-        }
+        return switch (Character.toUpperCase(ch)) {
+            case 'K' -> new GeneralPiece(red);
+            case 'A' -> new AdvisorPiece(red);
+            case 'E' -> new ElephantPiece(red);
+            case 'N' -> new HorsePiece(red);
+            case 'R' -> new RookPiece(red);
+            case 'C' -> new CannonPiece(red);
+            case 'P' -> new SoldierPiece(red);
+            default -> throw bad("无效棋子代码: " + ch);
+        };
     }
 }
