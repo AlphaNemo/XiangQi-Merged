@@ -23,19 +23,19 @@ public final class AccountService {
         if (username.isBlank() || password.length == 0) {
             throw new IllegalArgumentException("请输入用户名和密码。");
         }
-        Files.createDirectories(file.getParent());
-        synchronized (AccountService.class) {
-            try (FileChannel channel = FileChannel.open(file.resolveSibling("accounts.lock"),
-                    StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-                 FileLock lock = channel.lock()) {
-                Properties accounts = read();
-                if (accounts.containsKey(username)) {
-                    throw new IllegalArgumentException("用户名已存在。");
+        Files.createDirectories(file.getParent());  //创建父目录，不存在也不报错
+        synchronized (AccountService.class) {  //获取 AccountService 类对象的锁
+            try (FileChannel channel = FileChannel.open(file.resolveSibling("accounts.lock"), //找到账号文件同目录下的 accounts.lock，然后打开这个锁文件的通道
+                    StandardOpenOption.CREATE, StandardOpenOption.WRITE);  //以写入模式打开锁文件，不存在则创建
+                 FileLock lock = channel.lock()) {  //	获取锁文件的独占锁
+                Properties accounts = read();  //解锁后读表
+                if (accounts.containsKey(username)) {  //检查账号表里是否已经有这个用户名
+                    throw new IllegalArgumentException("用户名已存在。");  //抛出错误，结束注册
                 }
-                accounts.setProperty(username, new String(password));
-                ByteArrayOutputStream output = new ByteArrayOutputStream();
-                accounts.store(output, null);
-                LocalFiles.write(file, output.toByteArray());
+                accounts.setProperty(username, new String(password));  //密码转成String，加入RAM中的账号表
+                ByteArrayOutputStream output = new ByteArrayOutputStream();  //创建内存缓冲区，用来接收账号表转换后的字节
+                accounts.store(output, null);  //把整张账号表按 .properties 格式写进缓冲区。null 表示没有额外的注释文本
+                LocalFiles.write(file, output.toByteArray());  //取出缓冲区里的字节，把整张更新后的账号表写回账号文件
             }
         }
     }
