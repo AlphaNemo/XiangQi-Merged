@@ -4,6 +4,7 @@ import edu.sustech.xiangqi.persistence.LocalFiles;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.file.Files;
@@ -16,7 +17,7 @@ public final class AccountService {
     private final Path file;
 
     public AccountService(Path directory) {
-        file = directory.resolve("accounts-plaintext.properties");
+        file = directory.resolve("accounts-plaintext.properties");  //路径获取
     }
 
     public void register(String username, char[] password) throws IOException {
@@ -54,24 +55,24 @@ public final class AccountService {
 
     private Properties read() throws IOException {
         Properties accounts = new Properties();
-        try (var input = Files.newInputStream(file)) {
+        try (InputStream input = Files.newInputStream(file)) {  //磁盘账号存储写入缓冲区
             accounts.load(input);
         } catch (NoSuchFileException e) {
-            return accounts;
+            return accounts;  //返回空的账户 properties
         } catch (IllegalArgumentException e) {
             throw new IOException("账号文件损坏。", e);
         }
         return accounts;
     }
 
-    public static final class Session {
+    public static final class Session {  //会话类的定义
         private final String username;
 
         private Session(String username) {
             this.username = username;
         }
 
-        public String username() {
+        public String getUsername() {
             return username;
         }
 

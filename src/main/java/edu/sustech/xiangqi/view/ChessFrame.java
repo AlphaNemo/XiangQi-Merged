@@ -24,7 +24,7 @@ public final class ChessFrame extends JFrame {
     private final JButton draw = new JButton("提和");
 
     public ChessFrame(Board board, Session session, SaveRepository saves) {
-        super(session.isGuest() ? "中国象棋 · 游客" : "中国象棋 · " + session.username());
+        super(session.isGuest() ? "中国象棋 · 游客" : "中国象棋 · " + session.getUsername());
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         this.board = board;
         boardPanel = new BoardPanel(board);

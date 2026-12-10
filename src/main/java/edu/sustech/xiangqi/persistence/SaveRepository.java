@@ -43,7 +43,7 @@ public final class SaveRepository {
             throw new IOException("登录后才能存档或读档。");
         }
         try {
-            byte[] name = session.username().getBytes(StandardCharsets.UTF_8);
+            byte[] name = session.getUsername().getBytes(StandardCharsets.UTF_8);
             byte[] key = MessageDigest.getInstance("SHA-256").digest(name);
             return directory.resolve(HexFormat.of().formatHex(key) + ".txt");
         } catch (NoSuchAlgorithmException e) {
