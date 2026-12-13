@@ -17,13 +17,9 @@ public class LoginFrame extends JFrame {
         });
 
         setContentPane(loginPanel);
+        getRootPane().setDefaultButton(loginPanel.getSubmitButton());
         pack();
         setResizable(false);
         setLocationRelativeTo(null);
     }
-
-    public LoginPanel getLoginPanel(){
-        return loginPanel;
-    }
-
 }

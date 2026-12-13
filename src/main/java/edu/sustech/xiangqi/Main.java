@@ -12,6 +12,8 @@ import java.nio.file.Path;
 // 程序入口
 public class Main {
     public static void main(String[] args) {
+        System.setProperty("awt.useSystemAAFontSettings", "on");
+        System.setProperty("swing.aatext", "true");
         SwingUtilities.invokeLater(() -> {
             Path directory = Path.of(System.getProperty("user.home"), ".xiangqi");
             AccountService accounts = new AccountService(directory);

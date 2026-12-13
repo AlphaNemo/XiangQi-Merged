@@ -5,16 +5,44 @@ import edu.sustech.xiangqi.controller.ChessController;
 import edu.sustech.xiangqi.model.AiPlayer;
 import edu.sustech.xiangqi.model.Board;
 import edu.sustech.xiangqi.model.ChessManual;
+import edu.sustech.xiangqi.model.MoveRecord;
 import edu.sustech.xiangqi.network.LanListener;
 import edu.sustech.xiangqi.network.LanSession;
 import edu.sustech.xiangqi.persistence.SaveRepository;
+import edu.sustech.xiangqi.view.UiComponents.FlatButton;
+import edu.sustech.xiangqi.view.UiComponents.FlatButton.Variant;
+import edu.sustech.xiangqi.view.UiComponents.RoundedPanel;
+import edu.sustech.xiangqi.view.UiComponents.StatusBadge;
 
-import javax.swing.*;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.DefaultListModel;
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
+import javax.swing.JDialog;
+import javax.swing.JFileChooser;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JMenu;
+import javax.swing.JMenuBar;
+import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.ListSelectionModel;
+import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
+import java.awt.Insets;
+import java.awt.RenderingHints;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.IOException;
@@ -26,20 +54,28 @@ import java.util.List;
 
 public final class ChessFrame extends JFrame {
     private static final long serialVersionUID = 1L;
+    private static final int SIDEBAR_WIDTH = 272;
 
     private final Session session;
     private final String baseTitle;
     private final BoardPanel boardPanel;
     private final Board board;
     private final ChessController controller;
+
+    private final StatusBadge modeBadge = new StatusBadge("单机对弈");
+    private final SideDot sideDot = new SideDot();
     private final JLabel status = new JLabel();
     private final JLabel lastMove = new JLabel();
-    private final JButton resign = new JButton("认输");
-    private final JButton draw = new JButton("提和");
-    private final JButton importButton = new JButton("导入棋谱");
-    private final JButton aiButton = new JButton("人机对战：关");
+    private final DefaultListModel<String> historyModel = new DefaultListModel<>();
+    private final JList<String> historyList = new JList<>(historyModel);
+
+    private final FlatButton resign = new FlatButton("认输", Variant.DANGER);
+    private final FlatButton draw = new FlatButton("提和", Variant.SECONDARY);
+    private final FlatButton importButton = new FlatButton("导入棋谱", Variant.SECONDARY);
+    private final FlatButton aiButton = new FlatButton("人机：关", Variant.SECONDARY);
     private final JComboBox<AiPlayer.Difficulty> difficultyBox =
             new JComboBox<>(AiPlayer.Difficulty.values());
+
     private final JMenuItem loadMenuItem = new JMenuItem("读取存档");
     private final JMenuItem hostMenuItem = new JMenuItem("创建局域网房间");
     private final JMenuItem joinMenuItem = new JMenuItem("加入局域网房间");
@@ -64,117 +100,27 @@ public final class ChessFrame extends JFrame {
         controller.setAfterMove(this::maybeAiMove);
         boardPanel.addMouseListener(controller);
 
-        JMenu game = new JMenu("存档");
-        JMenuItem save = new JMenuItem("保存当前棋局");
-        save.setEnabled(!session.isGuest());
-        save.addActionListener(event -> {
-            try {
-                saves.save(session, board);
-                JOptionPane.showMessageDialog(this, "棋局已保存。");
-            } catch (IOException e) {
-                showError(e);
-            }
-        });
-        loadMenuItem.setEnabled(!session.isGuest());
-        loadMenuItem.addActionListener(event -> {
-            try {
-                saves.load(session, board);
-                controller.refreshGame();
-                maybeAiMove();
-            } catch (IOException e) {
-                showError(e);
-            }
-        });
-        game.add(save);
-        game.add(loadMenuItem);
+        setupMenuBar(saves);
 
-        JMenu lanMenu = new JMenu("联机");
-        hostMenuItem.addActionListener(event -> hostLanRoom());
-        joinMenuItem.addActionListener(event -> joinLanRoom());
-        disconnectMenuItem.setEnabled(false);
-        disconnectMenuItem.addActionListener(event -> disconnectLan(true, null));
-        lanMenu.add(hostMenuItem);
-        lanMenu.add(joinMenuItem);
-        lanMenu.addSeparator();
-        lanMenu.add(disconnectMenuItem);
+        // 左侧棋盘卡片
+        RoundedPanel boardCard = new RoundedPanel(new GridBagLayout(), 12, true);
+        boardCard.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+        boardCard.add(boardPanel);
 
-        JMenuBar menu = new JMenuBar();
-        menu.add(game);
-        menu.add(lanMenu);
-        setJMenuBar(menu);
+        // 右侧边栏（272px 固定宽度，三张卡片）
+        JPanel sidebar = new JPanel(new BorderLayout(0, 12));
+        sidebar.setOpaque(false);
+        sidebar.setPreferredSize(new Dimension(SIDEBAR_WIDTH, 0));
 
-        JButton restart = new JButton("重开一局");
-        restart.addActionListener(event -> {
-            if (lanConnected && lanSession != null) {
-                if (confirm("向对手 " + opponentName + " 发送重开一局请求？")) {
-                    lanSession.sendRestartRequest();
-                }
-            } else {
-                board.reset();
-                controller.refreshGame();
-            }
-        });
-        resign.addActionListener(event -> {
-            if (lanConnected && lanSession != null) {
-                if (confirm("确认认输？")) {
-                    board.resign(localIsRed);
-                    lanSession.sendResign();
-                    controller.refreshGame();
-                }
-            } else {
-                boolean red = board.isRedTurn();
-                if (confirm(side(red) + "确认认输？")) {
-                    board.resign(red);
-                    controller.refreshGame();
-                }
-            }
-        });
-        draw.addActionListener(event -> {
-            if (lanConnected && lanSession != null) {
-                if (confirm("向对手 " + opponentName + " 发起提和？")) {
-                    lanSession.sendDrawOffer();
-                }
-            } else {
-                boolean red = board.isRedTurn();
-                if (confirm(side(red) + "提和，" + side(!red) + "是否同意？")) {
-                    board.requestDraw(red);
-                    board.requestDraw(!red);
-                    controller.refreshGame();
-                }
-            }
-        });
-        importButton.addActionListener(event -> importManual());
-        aiButton.addActionListener(event -> toggleAi());
-        difficultyBox.setSelectedItem(AiPlayer.Difficulty.NORMAL);
-        JPanel controls = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 0));
-        controls.setOpaque(false);
-        controls.add(restart);
-        controls.add(importButton);
-        controls.add(aiButton);
-        controls.add(new JLabel("难度"));
-        controls.add(difficultyBox);
-        controls.add(resign);
-        controls.add(draw);
-        JPanel information = new JPanel(new BorderLayout(0, 6));
-        information.setBackground(ViewStyle.SURFACE);
-        information.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(ViewStyle.BORDER),
-                BorderFactory.createEmptyBorder(10, 14, 10, 14)));
-        status.setFont(status.getFont().deriveFont(Font.BOLD, 16f));
-        status.setForeground(ViewStyle.TEXT);
-        lastMove.setForeground(ViewStyle.MUTED_TEXT);
-        information.add(status, BorderLayout.NORTH);
-        information.add(lastMove, BorderLayout.SOUTH);
-        JPanel boardArea = new JPanel(new GridBagLayout());
-        boardArea.setOpaque(false);
-        boardArea.add(boardPanel);
+        sidebar.add(buildStatusCard(), BorderLayout.NORTH);
+        sidebar.add(buildHistoryCard(), BorderLayout.CENTER);
+        sidebar.add(buildControlsCard(), BorderLayout.SOUTH);
 
-        JPanel content = new JPanel(new BorderLayout(0, 14));
+        JPanel content = new JPanel(new BorderLayout(16, 0));
         content.setBackground(ViewStyle.BACKGROUND);
-        content.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
-        content.add(information, BorderLayout.NORTH);
-        content.add(boardArea, BorderLayout.CENTER);
-        content.add(controls, BorderLayout.SOUTH);
+        content.setBorder(BorderFactory.createEmptyBorder(16, 18, 16, 18));
+        content.add(boardCard, BorderLayout.CENTER);
+        content.add(sidebar, BorderLayout.EAST);
         setContentPane(content);
 
         addWindowListener(new WindowAdapter() {
@@ -192,6 +138,189 @@ public final class ChessFrame extends JFrame {
         setLocationRelativeTo(null);
     }
 
+    private void setupMenuBar(SaveRepository saves) {
+        Font menuFont = ViewStyle.uiFont(Font.PLAIN, 13f);
+
+        JMenu game = new JMenu("存档");
+        game.setFont(menuFont);
+        game.setForeground(ViewStyle.TEXT);
+        JMenuItem save = new JMenuItem("保存当前棋局");
+        save.setFont(menuFont);
+        save.setEnabled(!session.isGuest());
+        save.addActionListener(event -> {
+            try {
+                saves.save(session, board);
+                JOptionPane.showMessageDialog(this, "棋局已保存。");
+            } catch (IOException e) {
+                showError(e);
+            }
+        });
+        loadMenuItem.setFont(menuFont);
+        loadMenuItem.setEnabled(!session.isGuest());
+        loadMenuItem.addActionListener(event -> {
+            try {
+                saves.load(session, board);
+                controller.refreshGame();
+                maybeAiMove();
+            } catch (IOException e) {
+                showError(e);
+            }
+        });
+        game.add(save);
+        game.add(loadMenuItem);
+
+        JMenu lanMenu = new JMenu("联机");
+        lanMenu.setFont(menuFont);
+        lanMenu.setForeground(ViewStyle.TEXT);
+        hostMenuItem.setFont(menuFont);
+        joinMenuItem.setFont(menuFont);
+        disconnectMenuItem.setFont(menuFont);
+        hostMenuItem.addActionListener(event -> hostLanRoom());
+        joinMenuItem.addActionListener(event -> joinLanRoom());
+        disconnectMenuItem.setEnabled(false);
+        disconnectMenuItem.addActionListener(event -> disconnectLan(true, null));
+        lanMenu.add(hostMenuItem);
+        lanMenu.add(joinMenuItem);
+        lanMenu.addSeparator();
+        lanMenu.add(disconnectMenuItem);
+
+        JMenuBar menu = new JMenuBar();
+        menu.setBackground(ViewStyle.SURFACE);
+        menu.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, ViewStyle.BORDER));
+        menu.add(game);
+        menu.add(lanMenu);
+        setJMenuBar(menu);
+    }
+
+    private RoundedPanel buildStatusCard() {
+        RoundedPanel card = new RoundedPanel(new BorderLayout(0, 8), 12, false);
+        card.setBorder(BorderFactory.createEmptyBorder(14, 16, 14, 16));
+
+        JPanel topRow = new JPanel(new BorderLayout());
+        topRow.setOpaque(false);
+        topRow.add(modeBadge, BorderLayout.WEST);
+
+        JPanel turnRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        turnRow.setOpaque(false);
+        status.setFont(ViewStyle.uiFont(Font.BOLD, 16f));
+        status.setForeground(ViewStyle.TEXT);
+        turnRow.add(sideDot);
+        turnRow.add(status);
+
+        lastMove.setFont(ViewStyle.uiFont(Font.PLAIN, 12.5f));
+        lastMove.setForeground(ViewStyle.MUTED_TEXT);
+
+        card.add(topRow, BorderLayout.NORTH);
+        card.add(turnRow, BorderLayout.CENTER);
+        card.add(lastMove, BorderLayout.SOUTH);
+        return card;
+    }
+
+    private RoundedPanel buildHistoryCard() {
+        RoundedPanel card = new RoundedPanel(new BorderLayout(0, 8), 12, false);
+        card.setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 16));
+
+        JLabel title = new JLabel("着法记录");
+        title.setFont(ViewStyle.uiFont(Font.BOLD, 13f));
+        title.setForeground(ViewStyle.MUTED_TEXT);
+        card.add(title, BorderLayout.NORTH);
+
+        historyList.setFont(ViewStyle.uiFont(Font.PLAIN, 13f));
+        historyList.setForeground(ViewStyle.TEXT);
+        historyList.setBackground(ViewStyle.SURFACE);
+        historyList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        historyList.setSelectionBackground(ViewStyle.ACCENT_SOFT);
+        historyList.setSelectionForeground(ViewStyle.TEXT);
+        historyList.setFixedCellHeight(24);
+
+        JScrollPane scrollPane = new JScrollPane(historyList);
+        scrollPane.setBorder(BorderFactory.createEmptyBorder());
+        scrollPane.getViewport().setBackground(ViewStyle.SURFACE);
+        card.add(scrollPane, BorderLayout.CENTER);
+        return card;
+    }
+
+    private RoundedPanel buildControlsCard() {
+        RoundedPanel card = new RoundedPanel(new GridLayout(0, 1, 0, 8), 12, false);
+        card.setBorder(BorderFactory.createEmptyBorder(14, 16, 14, 16));
+
+        FlatButton restart = new FlatButton("重开一局", Variant.SECONDARY);
+        restart.addActionListener(event -> {
+            if (lanConnected && lanSession != null) {
+                if (confirm("向对手 " + opponentName + " 发送重开一局请求？")) {
+                    lanSession.sendRestartRequest();
+                }
+            } else {
+                board.reset();
+                controller.refreshGame();
+            }
+        });
+
+        resign.addActionListener(event -> {
+            if (lanConnected && lanSession != null) {
+                if (confirm("确认认输？")) {
+                    board.resign(localIsRed);
+                    lanSession.sendResign();
+                    controller.refreshGame();
+                }
+            } else {
+                boolean red = board.isRedTurn();
+                if (confirm(side(red) + "确认认输？")) {
+                    board.resign(red);
+                    controller.refreshGame();
+                }
+            }
+        });
+
+        draw.addActionListener(event -> {
+            if (lanConnected && lanSession != null) {
+                if (confirm("向对手 " + opponentName + " 发起提和？")) {
+                    lanSession.sendDrawOffer();
+                }
+            } else {
+                boolean red = board.isRedTurn();
+                if (confirm(side(red) + "提和，" + side(!red) + "是否同意？")) {
+                    board.requestDraw(red);
+                    board.requestDraw(!red);
+                    controller.refreshGame();
+                }
+            }
+        });
+
+        importButton.addActionListener(event -> importManual());
+        aiButton.addActionListener(event -> toggleAi());
+
+        difficultyBox.setSelectedItem(AiPlayer.Difficulty.NORMAL);
+        difficultyBox.setFont(ViewStyle.uiFont(Font.PLAIN, 13f));
+        difficultyBox.setBackground(ViewStyle.SURFACE);
+        difficultyBox.setForeground(ViewStyle.TEXT);
+        difficultyBox.addActionListener(event -> {
+            if (aiEnabled) {
+                refreshStatus();
+            }
+        });
+
+        JPanel aiRow = new JPanel(new BorderLayout(8, 0));
+        aiRow.setOpaque(false);
+        aiRow.add(aiButton, BorderLayout.CENTER);
+        aiRow.add(difficultyBox, BorderLayout.EAST);
+
+        JPanel midRow = new JPanel(new GridLayout(1, 2, 8, 0));
+        midRow.setOpaque(false);
+        midRow.add(importButton);
+        midRow.add(restart);
+
+        JPanel endRow = new JPanel(new GridLayout(1, 2, 8, 0));
+        endRow.setOpaque(false);
+        endRow.add(draw);
+        endRow.add(resign);
+
+        card.add(aiRow);
+        card.add(midRow);
+        card.add(endRow);
+        return card;
+    }
+
     private String localPlayerName() {
         return session.isGuest() ? "游客" : session.getUsername();
     }
@@ -204,7 +333,7 @@ public final class ChessFrame extends JFrame {
             JOptionPane.showMessageDialog(this, "请先关闭人机对战再进行联机。");
             return;
         }
-        JTextField portField = new JTextField(String.valueOf(LanSession.DEFAULT_PORT), 10);
+        javax.swing.JTextField portField = new javax.swing.JTextField(String.valueOf(LanSession.DEFAULT_PORT), 10);
         JComboBox<String> sideBox = new JComboBox<>(new String[]{"执红（先手）", "执黑（后手）"});
         JPanel panel = new JPanel(new GridLayout(0, 2, 8, 8));
         panel.add(new JLabel("监听端口："));
@@ -245,8 +374,8 @@ public final class ChessFrame extends JFrame {
             JOptionPane.showMessageDialog(this, "请先关闭人机对战再进行联机。");
             return;
         }
-        JTextField hostField = new JTextField("127.0.0.1", 14);
-        JTextField portField = new JTextField(String.valueOf(LanSession.DEFAULT_PORT), 10);
+        javax.swing.JTextField hostField = new javax.swing.JTextField("127.0.0.1", 14);
+        javax.swing.JTextField portField = new javax.swing.JTextField(String.valueOf(LanSession.DEFAULT_PORT), 10);
         JPanel panel = new JPanel(new GridLayout(0, 2, 8, 8));
         panel.add(new JLabel("房主 IP："));
         panel.add(hostField);
@@ -276,15 +405,23 @@ public final class ChessFrame extends JFrame {
     private void showPendingDialog(String title, String message) {
         closePendingDialog();
         JDialog dialog = new JDialog(this, title, false);
+        JPanel container = new JPanel(new BorderLayout(0, 12));
+        container.setBackground(ViewStyle.BACKGROUND);
+        container.setBorder(BorderFactory.createEmptyBorder(16, 20, 14, 20));
+
         JLabel label = new JLabel(message);
-        label.setBorder(BorderFactory.createEmptyBorder(14, 18, 10, 18));
-        JButton cancel = new JButton("取消");
+        label.setFont(ViewStyle.uiFont(Font.PLAIN, 13f));
+        label.setForeground(ViewStyle.TEXT);
+        container.add(label, BorderLayout.CENTER);
+
+        FlatButton cancel = new FlatButton("取消", Variant.SECONDARY);
         cancel.addActionListener(e -> disconnectLan(true, null));
-        JPanel btnPanel = new JPanel(new FlowLayout(FlowLayout.CENTER));
+        JPanel btnPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
+        btnPanel.setOpaque(false);
         btnPanel.add(cancel);
-        dialog.setLayout(new BorderLayout());
-        dialog.add(label, BorderLayout.CENTER);
-        dialog.add(btnPanel, BorderLayout.SOUTH);
+        container.add(btnPanel, BorderLayout.SOUTH);
+
+        dialog.setContentPane(container);
         dialog.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
@@ -467,22 +604,48 @@ public final class ChessFrame extends JFrame {
 
     private void refreshStatus() {
         boolean red = board.isRedTurn();
-        String prefix = lanConnected ? "联机(" + side(localIsRed) + ") · "
-                : (aiEnabled ? "人机(" + difficultyBox.getSelectedItem() + ") · " : "");
+        if (lanConnected) {
+            modeBadge.setText("局域网联机 · 我方" + side(localIsRed));
+            modeBadge.setBadgeStyle(ViewStyle.ACCENT_SOFT, ViewStyle.ACCENT);
+        } else if (aiEnabled) {
+            modeBadge.setText("人机对战 · " + difficultyBox.getSelectedItem());
+            modeBadge.setBadgeStyle(ViewStyle.ACCENT_SOFT, ViewStyle.ACCENT);
+        } else {
+            modeBadge.setText("单机对弈");
+            modeBadge.setBadgeStyle(ViewStyle.SURFACE_MUTED, ViewStyle.MUTED_TEXT);
+        }
+
         String turnHint = board.isGameOver() ? ""
-                : lanConnected ? (red == localIsRed ? "（轮到你）" : "（等待对手）")
-                : aiEnabled ? (aiThinking ? "（电脑思考中...）" : (red ? "（轮到你）" : "（电脑走棋）"))
+                : lanConnected ? (red == localIsRed ? " · 轮到你" : " · 等待对手")
+                : aiEnabled ? (aiThinking ? " · 电脑思考中..." : (red ? " · 轮到你" : " · 电脑走棋"))
                 : "";
-        status.setText(prefix + switch (board.getResult()) {
-            case ONGOING -> side(red) + "走棋" + (board.isInCheck(red) ? " · 被将军" : "") + turnHint;
+        boolean inCheck = !board.isGameOver() && board.isInCheck(red);
+
+        status.setText(switch (board.getResult()) {
+            case ONGOING -> side(red) + "走棋" + (inCheck ? " · 被将军" : "") + turnHint;
             case RED_WIN -> "红方胜 · " + board.getResultReason();
             case BLACK_WIN -> "黑方胜 · " + board.getResultReason();
             case DRAW -> "和棋 · " + board.getResultReason();
         });
+        status.setForeground(inCheck || board.getResult() == Board.GameResult.RED_WIN
+                ? ViewStyle.RED_PIECE : ViewStyle.TEXT);
+        sideDot.setSide(red, board.getResult());
+
         var move = board.getLastMove();
         lastMove.setText(move == null ? "上一步：—" : "上一步：" + move.getMovedPieceName() + " " + move);
         resign.setEnabled(!board.isGameOver());
         draw.setEnabled(!board.isGameOver());
+
+        // 同步右侧着法记录列表
+        List<MoveRecord> history = board.getHistory();
+        historyModel.clear();
+        for (int i = 0; i < history.size(); i++) {
+            MoveRecord m = history.get(i);
+            historyModel.addElement(String.format("%02d. %s %s", i + 1, m.getMovedPieceName(), m));
+        }
+        if (!historyModel.isEmpty()) {
+            historyList.ensureIndexIsVisible(historyModel.getSize() - 1);
+        }
     }
 
     // ---------- 人机对战 ----------
@@ -493,7 +656,8 @@ public final class ChessFrame extends JFrame {
             return;
         }
         aiEnabled = !aiEnabled;
-        aiButton.setText(aiEnabled ? "人机对战：开" : "人机对战：关");
+        aiButton.setText(aiEnabled ? "人机：开" : "人机：关");
+        aiButton.setVariant(aiEnabled ? Variant.PRIMARY : Variant.SECONDARY);
         controller.setHumanSide(aiEnabled ? true : null);
         maybeAiMove();
         refreshStatus();
@@ -538,7 +702,6 @@ public final class ChessFrame extends JFrame {
                 == JOptionPane.YES_OPTION;
     }
 
-    // 棋谱导入：选择文本文件，逐步重放校验成功后一次性替换当前局面
     private void importManual() {
         JFileChooser chooser = new JFileChooser();
         if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
@@ -548,7 +711,6 @@ public final class ChessFrame extends JFrame {
             Path path = chooser.getSelectedFile().toPath();
             byte[] bytes = Files.readAllBytes(path);
             String text = new String(bytes, StandardCharsets.UTF_8);
-            // 兼容 Windows 记事本另存的 GBK/ANSI 文本
             if (text.indexOf('\uFFFD') >= 0) {
                 text = new String(bytes, Charset.forName("GBK"));
             }
@@ -571,7 +733,31 @@ public final class ChessFrame extends JFrame {
         JOptionPane.showMessageDialog(this, error.getMessage(), "存读档", JOptionPane.ERROR_MESSAGE);
     }
 
-    public BoardPanel getBoardPanel() {
-        return boardPanel;
+    /** 左侧状态指示小圆点（红方朱砂红 / 黑方玄墨 / 和棋淡墨）。 */
+    private static final class SideDot extends JComponent {
+        private Color color = ViewStyle.RED_PIECE;
+
+        SideDot() {
+            setPreferredSize(new Dimension(10, 10));
+        }
+
+        void setSide(boolean redTurn, Board.GameResult result) {
+            this.color = switch (result) {
+                case ONGOING -> redTurn ? ViewStyle.RED_PIECE : ViewStyle.BLACK_PIECE;
+                case RED_WIN -> ViewStyle.RED_PIECE;
+                case BLACK_WIN -> ViewStyle.BLACK_PIECE;
+                case DRAW -> ViewStyle.MUTED_TEXT;
+            };
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(color);
+            g.fillOval(0, 0, getWidth(), getHeight());
+            g.dispose();
+        }
     }
 }
