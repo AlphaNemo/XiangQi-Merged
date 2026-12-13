@@ -35,6 +35,8 @@ public final class BoardPanel extends JPanel {
     // (-1, -1) 表示当前没有选中的棋子。
     private int highlightedRow = -1;
     private int highlightedCol = -1;
+    // true 时翻转棋盘视角（黑方在下方）。
+    private boolean flipped = false;
 
     /**
      * 创建绑定到指定棋盘模型的面板。
@@ -61,8 +63,10 @@ public final class BoardPanel extends JPanel {
      */
     public Point getIntersectionAt(int x, int y) {
         // 扣除留白后，按交点间距取整，得到最近的行列坐标。
-        int col = (int) Math.round((x - X_MARGIN) / (double) CELL_SIZE);
-        int row = (int) Math.round((y - Y_MARGIN) / (double) CELL_SIZE);
+        int viewCol = (int) Math.round((x - X_MARGIN) / (double) CELL_SIZE);
+        int viewRow = (int) Math.round((y - Y_MARGIN) / (double) CELL_SIZE);
+        int col = flipped ? (Board.COLS - 1 - viewCol) : viewCol;
+        int row = flipped ? (Board.ROWS - 1 - viewRow) : viewRow;
         if (!board.isInside(row, col)) {
             return null;
         }
@@ -74,6 +78,18 @@ public final class BoardPanel extends JPanel {
             return null;
         }
         return new Point(col, row);
+    }
+
+    /** 设置是否翻转棋盘视角（黑方在下方）并重绘。 */
+    public void setFlipped(boolean flipped) {
+        if (this.flipped != flipped) {
+            this.flipped = flipped;
+            repaint();
+        }
+    }
+
+    public boolean isFlipped() {
+        return flipped;
     }
 
     /**
@@ -190,11 +206,13 @@ public final class BoardPanel extends JPanel {
 
     // 根据列号计算交点中心的横向像素坐标。
     private int screenX(int col) {
-        return X_MARGIN + col * CELL_SIZE;
+        int viewCol = flipped ? (Board.COLS - 1 - col) : col;
+        return X_MARGIN + viewCol * CELL_SIZE;
     }
 
     // 根据行号计算交点中心的纵向像素坐标。
     private int screenY(int row) {
-        return Y_MARGIN + row * CELL_SIZE;
+        int viewRow = flipped ? (Board.ROWS - 1 - row) : row;
+        return Y_MARGIN + viewRow * CELL_SIZE;
     }
 }

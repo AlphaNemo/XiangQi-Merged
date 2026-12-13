@@ -11,6 +11,11 @@ import java.awt.event.MouseEvent;
 
 // 处理点击和选中状态
 public class ChessController extends MouseAdapter {
+    @FunctionalInterface
+    public interface MoveCallback {
+        void onMove(int fromRow, int fromCol, int toRow, int toCol);
+    }
+
     private final Board board;
     private final BoardPanel boardPanel;
     private final Runnable refreshStatus;
@@ -18,11 +23,20 @@ public class ChessController extends MouseAdapter {
     // 默认 -1 没有选中任何棋子
     private int selectedRow = -1;
     private int selectedCol = -1;
+    // null 表示单机模式（红黑均可操作）；非 null 表示联机模式下仅允许操作对应颜色
+    private Boolean localSideRed = null;
+    private MoveCallback onLocalMove = null;
 
     public ChessController(Board board, BoardPanel boardPanel, Runnable refreshStatus) {
         this.board = board;
         this.boardPanel = boardPanel;
         this.refreshStatus = refreshStatus;
+    }
+
+    public void setNetworkMode(Boolean localSideRed, MoveCallback onLocalMove) {
+        this.localSideRed = localSideRed;
+        this.onLocalMove = onLocalMove;
+        clearSelection();
     }
 
     public void refreshGame() {
@@ -44,6 +58,9 @@ public class ChessController extends MouseAdapter {
 
     private void handleClick(int row, int col) {
         if (board.isGameOver()) {
+            return;
+        }
+        if (localSideRed != null && board.isRedTurn() != localSideRed) {
             return;
         }
         if (row == selectedRow && col == selectedCol) {
@@ -68,8 +85,13 @@ public class ChessController extends MouseAdapter {
         }
 
         // 移动失败时保留选择，用户可以继续选择其他落点
-        if (board.tryMove(selectedRow, selectedCol, row, col)) {
+        int fromRow = selectedRow;
+        int fromCol = selectedCol;
+        if (board.tryMove(fromRow, fromCol, row, col)) {
             refreshGame();
+            if (onLocalMove != null) {
+                onLocalMove.onMove(fromRow, fromCol, row, col);
+            }
         }
     }
 
