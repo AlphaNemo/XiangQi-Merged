@@ -2,6 +2,7 @@ package edu.sustech.xiangqi.view;
 
 import edu.sustech.xiangqi.account.AccountService.Session;
 import edu.sustech.xiangqi.controller.ChessController;
+import edu.sustech.xiangqi.model.AiPlayer;
 import edu.sustech.xiangqi.model.Board;
 import edu.sustech.xiangqi.model.ChessManual;
 import edu.sustech.xiangqi.network.LanListener;
@@ -36,6 +37,9 @@ public final class ChessFrame extends JFrame {
     private final JButton resign = new JButton("认输");
     private final JButton draw = new JButton("提和");
     private final JButton importButton = new JButton("导入棋谱");
+    private final JButton aiButton = new JButton("人机对战：关");
+    private final JComboBox<AiPlayer.Difficulty> difficultyBox =
+            new JComboBox<>(AiPlayer.Difficulty.values());
     private final JMenuItem loadMenuItem = new JMenuItem("读取存档");
     private final JMenuItem hostMenuItem = new JMenuItem("创建局域网房间");
     private final JMenuItem joinMenuItem = new JMenuItem("加入局域网房间");
@@ -43,6 +47,8 @@ public final class ChessFrame extends JFrame {
 
     private LanSession lanSession;
     private boolean lanConnected;
+    private boolean aiEnabled;
+    private boolean aiThinking;
     private boolean localIsRed;
     private String opponentName;
     private JDialog pendingDialog;
@@ -55,6 +61,7 @@ public final class ChessFrame extends JFrame {
         this.board = board;
         boardPanel = new BoardPanel(board);
         controller = new ChessController(board, boardPanel, this::refreshStatus);
+        controller.setAfterMove(this::maybeAiMove);
         boardPanel.addMouseListener(controller);
 
         JMenu game = new JMenu("存档");
@@ -73,6 +80,7 @@ public final class ChessFrame extends JFrame {
             try {
                 saves.load(session, board);
                 controller.refreshGame();
+                maybeAiMove();
             } catch (IOException e) {
                 showError(e);
             }
@@ -136,10 +144,15 @@ public final class ChessFrame extends JFrame {
             }
         });
         importButton.addActionListener(event -> importManual());
+        aiButton.addActionListener(event -> toggleAi());
+        difficultyBox.setSelectedItem(AiPlayer.Difficulty.NORMAL);
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 0));
         controls.setOpaque(false);
         controls.add(restart);
         controls.add(importButton);
+        controls.add(aiButton);
+        controls.add(new JLabel("难度"));
+        controls.add(difficultyBox);
         controls.add(resign);
         controls.add(draw);
         JPanel information = new JPanel(new BorderLayout(0, 6));
@@ -187,6 +200,10 @@ public final class ChessFrame extends JFrame {
         if (lanSession != null) {
             return;
         }
+        if (aiEnabled || aiThinking) {
+            JOptionPane.showMessageDialog(this, "请先关闭人机对战再进行联机。");
+            return;
+        }
         JTextField portField = new JTextField(String.valueOf(LanSession.DEFAULT_PORT), 10);
         JComboBox<String> sideBox = new JComboBox<>(new String[]{"执红（先手）", "执黑（后手）"});
         JPanel panel = new JPanel(new GridLayout(0, 2, 8, 8));
@@ -222,6 +239,10 @@ public final class ChessFrame extends JFrame {
 
     private void joinLanRoom() {
         if (lanSession != null) {
+            return;
+        }
+        if (aiEnabled || aiThinking) {
+            JOptionPane.showMessageDialog(this, "请先关闭人机对战再进行联机。");
             return;
         }
         JTextField hostField = new JTextField("127.0.0.1", 14);
@@ -426,8 +447,10 @@ public final class ChessFrame extends JFrame {
         hostMenuItem.setEnabled(!active);
         joinMenuItem.setEnabled(!active);
         disconnectMenuItem.setEnabled(active);
-        loadMenuItem.setEnabled(!session.isGuest() && !lanConnected);
-        importButton.setEnabled(!lanConnected);
+        loadMenuItem.setEnabled(!session.isGuest() && !lanConnected && !aiThinking);
+        importButton.setEnabled(!lanConnected && !aiThinking);
+        aiButton.setEnabled(!active && !aiThinking);
+        difficultyBox.setEnabled(!active && !aiThinking);
         setTitle(lanConnected
                 ? baseTitle + " [联机 · 对手: " + opponentName + " · 我方" + side(localIsRed) + "]"
                 : baseTitle);
@@ -444,9 +467,11 @@ public final class ChessFrame extends JFrame {
 
     private void refreshStatus() {
         boolean red = board.isRedTurn();
-        String prefix = lanConnected ? "联机(" + side(localIsRed) + ") · " : "";
-        String turnHint = (lanConnected && !board.isGameOver())
-                ? (red == localIsRed ? "（轮到你）" : "（等待对手）")
+        String prefix = lanConnected ? "联机(" + side(localIsRed) + ") · "
+                : (aiEnabled ? "人机(" + difficultyBox.getSelectedItem() + ") · " : "");
+        String turnHint = board.isGameOver() ? ""
+                : lanConnected ? (red == localIsRed ? "（轮到你）" : "（等待对手）")
+                : aiEnabled ? (aiThinking ? "（电脑思考中...）" : (red ? "（轮到你）" : "（电脑走棋）"))
                 : "";
         status.setText(prefix + switch (board.getResult()) {
             case ONGOING -> side(red) + "走棋" + (board.isInCheck(red) ? " · 被将军" : "") + turnHint;
@@ -458,6 +483,50 @@ public final class ChessFrame extends JFrame {
         lastMove.setText(move == null ? "上一步：—" : "上一步：" + move.getMovedPieceName() + " " + move);
         resign.setEnabled(!board.isGameOver());
         draw.setEnabled(!board.isGameOver());
+    }
+
+    // ---------- 人机对战 ----------
+
+    private void toggleAi() {
+        if (lanConnected || lanSession != null) {
+            JOptionPane.showMessageDialog(this, "联机中不能开启人机对战。");
+            return;
+        }
+        aiEnabled = !aiEnabled;
+        aiButton.setText(aiEnabled ? "人机对战：开" : "人机对战：关");
+        controller.setHumanSide(aiEnabled ? true : null);
+        maybeAiMove();
+        refreshStatus();
+    }
+
+    /** 轮到黑方且开启人机时，让电脑走一步；计算放在后台线程避免卡住界面。 */
+    private void maybeAiMove() {
+        if (!aiEnabled || aiThinking || lanConnected || board.isGameOver() || board.isRedTurn()) {
+            return;
+        }
+        aiThinking = true;
+        aiButton.setEnabled(false);
+        importButton.setEnabled(false);
+        difficultyBox.setEnabled(false);
+        loadMenuItem.setEnabled(false);
+        refreshStatus();
+
+        AiPlayer.Difficulty level = (AiPlayer.Difficulty) difficultyBox.getSelectedItem();
+        new Thread(() -> {
+            int[] move = AiPlayer.chooseMove(board, false, level);
+            SwingUtilities.invokeLater(() -> {
+                aiThinking = false;
+                aiButton.setEnabled(true);
+                importButton.setEnabled(!lanConnected);
+                difficultyBox.setEnabled(!lanConnected);
+                loadMenuItem.setEnabled(!session.isGuest() && !lanConnected);
+                if (aiEnabled && !lanConnected && !board.isGameOver() && !board.isRedTurn()
+                        && move != null) {
+                    board.tryMove(move[0], move[1], move[2], move[3]);
+                }
+                controller.refreshGame();
+            });
+        }, "xiangqi-ai").start();
     }
 
     private static String side(boolean red) {
@@ -489,6 +558,9 @@ public final class ChessFrame extends JFrame {
                     result.isSuccess() ? "导入成功" : "导入失败",
                     result.isSuccess() ? JOptionPane.INFORMATION_MESSAGE
                             : JOptionPane.ERROR_MESSAGE);
+            if (result.isSuccess()) {
+                maybeAiMove();
+            }
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(this, "读取棋谱失败：" + ex.getMessage(),
                     "导入失败", JOptionPane.ERROR_MESSAGE);

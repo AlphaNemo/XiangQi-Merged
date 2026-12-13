@@ -184,6 +184,39 @@ public class Board {
         return false;
     }
 
+    /** 列出 side 一方的全部合法走法，每个元素为 [fr, fc, tr, tc]。 */
+    public List<int[]> getLegalMoves(boolean side) {
+        List<int[]> moves = new ArrayList<>();
+        for (int r = 0; r < ROWS; r++) {
+            for (int c = 0; c < COLS; c++) {
+                Piece piece = pieces[r][c];
+                if (piece == null || piece.isRed() != side) {
+                    continue;
+                }
+                for (int tr = 0; tr < ROWS; tr++) {
+                    for (int tc = 0; tc < COLS; tc++) {
+                        Piece target = pieces[tr][tc];
+                        if ((r == tr && c == tc)
+                                || (target != null && (target.isRed() == side || target instanceof GeneralPiece))) {
+                            continue;
+                        }
+                        if (piece.canMove(this, r, c, tr, tc) && isSafeAfter(r, c, tr, tc, side)) {
+                            moves.add(new int[]{r, c, tr, tc});
+                        }
+                    }
+                }
+            }
+        }
+        return moves;
+    }
+
+    /** 生成仅用于走法模拟的轻量副本：复制棋子与回合，不带历史。 */
+    public Board copyForSearch() {
+        Board copy = new Board(pieces);
+        copy.redTurn = redTurn;
+        return copy;
+    }
+
     /** 将帅是否受攻：包含普通棋子攻击与双方将帅照面。 */
     private boolean isGeneralAttacked(Piece[][] pos, boolean red) {
         int gr = -1, gc = -1;

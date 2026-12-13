@@ -26,6 +26,9 @@ public class ChessController extends MouseAdapter {
     // null 表示单机模式（红黑均可操作）；非 null 表示联机模式下仅允许操作对应颜色
     private Boolean localSideRed = null;
     private MoveCallback onLocalMove = null;
+    // 人机对战：null 表示双方可操作；非 null 表示只允许玩家操作该颜色
+    private Boolean humanSideRed = null;
+    private Runnable afterMove = null;
 
     public ChessController(Board board, BoardPanel boardPanel, Runnable refreshStatus) {
         this.board = board;
@@ -37,6 +40,17 @@ public class ChessController extends MouseAdapter {
         this.localSideRed = localSideRed;
         this.onLocalMove = onLocalMove;
         clearSelection();
+    }
+
+    /** 人机对战时限制玩家只能走指定颜色；传 null 恢复双方可操作。 */
+    public void setHumanSide(Boolean red) {
+        humanSideRed = red;
+        clearSelection();
+    }
+
+    /** 玩家成功走棋后的回调，用来触发电脑应手。 */
+    public void setAfterMove(Runnable callback) {
+        afterMove = callback;
     }
 
     public void refreshGame() {
@@ -61,6 +75,9 @@ public class ChessController extends MouseAdapter {
             return;
         }
         if (localSideRed != null && board.isRedTurn() != localSideRed) {
+            return;
+        }
+        if (humanSideRed != null && board.isRedTurn() != humanSideRed) {
             return;
         }
         if (row == selectedRow && col == selectedCol) {
@@ -91,6 +108,9 @@ public class ChessController extends MouseAdapter {
             refreshGame();
             if (onLocalMove != null) {
                 onLocalMove.onMove(fromRow, fromCol, row, col);
+            }
+            if (afterMove != null) {
+                afterMove.run();
             }
         }
     }
