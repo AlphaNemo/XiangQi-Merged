@@ -39,6 +39,9 @@ final class ViewStyle {
     private static final String SERIF_FONT_FAMILY = pickFont(
             new String[]{"KaiTi", "STKaiti", "FangSong", "Songti SC"},
             Font.SERIF);
+    private static final String CALLIGRAPHY_FONT_FAMILY = pickFont(
+            new String[]{"STXingkai", "华文行楷", "FZShuTi", "方正舒体", "LiSu", "隶书", "STLiti", "华文隶书", "KaiTi", "STKaiti"},
+            SERIF_FONT_FAMILY);
 
     private ViewStyle() {
     }
@@ -49,6 +52,10 @@ final class ViewStyle {
 
     static Font serifFont(int style, float size) {
         return new Font(SERIF_FONT_FAMILY, style, Math.round(size)).deriveFont(size);
+    }
+
+    static Font calligraphyFont(int style, float size) {
+        return new Font(CALLIGRAPHY_FONT_FAMILY, style, Math.round(size)).deriveFont(size);
     }
 
     private static String pickFont(String[] preferred, String fallback) {

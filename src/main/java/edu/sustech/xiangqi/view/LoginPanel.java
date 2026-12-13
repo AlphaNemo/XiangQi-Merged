@@ -16,16 +16,19 @@ import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.GradientPaint;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.RenderingHints;
+import java.awt.geom.RoundRectangle2D;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.function.Consumer;
@@ -67,7 +70,7 @@ public class LoginPanel extends JPanel {
         heading.setFont(ViewStyle.uiFont(Font.BOLD, 22f));
         heading.setAlignmentX(CENTER_ALIGNMENT);
 
-        JLabel subtitle = new JLabel("现代水墨 · 人机与局域网对战", JLabel.CENTER);
+        JLabel subtitle = new JLabel("现代水墨风象棋对战", JLabel.CENTER);
         subtitle.setForeground(ViewStyle.MUTED_TEXT);
         subtitle.setFont(ViewStyle.uiFont(Font.PLAIN, 12f));
         subtitle.setAlignmentX(CENTER_ALIGNMENT);
@@ -176,12 +179,12 @@ public class LoginPanel extends JPanel {
         label.setFont(ViewStyle.uiFont(Font.BOLD, 13f));
     }
 
-    /** 极简朱砂红方形印章徽标。 */
+    /** 朱砂红方形书法印章徽标。 */
     private static final class SealBadge extends JComponent {
         SealBadge() {
-            setPreferredSize(new Dimension(40, 40));
-            setMinimumSize(new Dimension(40, 40));
-            setMaximumSize(new Dimension(40, 40));
+            setPreferredSize(new Dimension(44, 44));
+            setMinimumSize(new Dimension(44, 44));
+            setMaximumSize(new Dimension(44, 44));
         }
 
         @Override
@@ -189,15 +192,35 @@ public class LoginPanel extends JPanel {
             Graphics2D g = (Graphics2D) graphics.create();
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            g.setColor(ViewStyle.RED_PIECE);
-            g.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
-            g.setColor(Color.WHITE);
-            g.setFont(ViewStyle.serifFont(Font.BOLD, 16f));
+            g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+
+            int w = getWidth();
+            int h = getHeight();
+
+            // 朱砂红微渐变印体
+            g.setPaint(new GradientPaint(0, 0, new Color(0xC2, 0x3F, 0x3F), 0, h, new Color(0xA6, 0x2F, 0x2F)));
+            g.fill(new RoundRectangle2D.Float(0, 0, w, h, 6f, 6f));
+
+            // 内侧宣纸白细框
+            g.setColor(new Color(255, 252, 245, 185));
+            g.setStroke(new BasicStroke(1.2f));
+            g.draw(new RoundRectangle2D.Float(3f, 3f, w - 6f, h - 6f, 4f, 4f));
+
+            // 传统竖排书法字："象" 上、"棋" 下
+            g.setColor(new Color(0xFF, 0xFD, 0xF8));
+            g.setFont(ViewStyle.calligraphyFont(Font.BOLD, 17f));
             var fm = g.getFontMetrics();
-            String text = "象棋";
-            int x = (getWidth() - fm.stringWidth(text)) / 2;
-            int y = (getHeight() + fm.getAscent() - fm.getDescent()) / 2;
-            g.drawString(text, x, y);
+            int baselineOffset = (fm.getAscent() - fm.getDescent()) / 2;
+
+            String topChar = "象";
+            String bottomChar = "棋";
+            int xTop = (w - fm.stringWidth(topChar)) / 2;
+            int xBottom = (w - fm.stringWidth(bottomChar)) / 2;
+            int yTop = Math.round(h / 2f - 9f) + baselineOffset;
+            int yBottom = Math.round(h / 2f + 9f) + baselineOffset;
+
+            g.drawString(topChar, xTop, yTop);
+            g.drawString(bottomChar, xBottom, yBottom);
             g.dispose();
         }
     }
