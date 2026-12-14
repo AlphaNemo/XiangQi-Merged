@@ -5,7 +5,7 @@ public class CannonPiece extends Piece {
         this(true); // 默认红炮
     }
     public CannonPiece(boolean isRed) {
-        super("炮", isRed);
+        super(isRed ? "炮" : "砲", isRed);
     }
 
     @Override

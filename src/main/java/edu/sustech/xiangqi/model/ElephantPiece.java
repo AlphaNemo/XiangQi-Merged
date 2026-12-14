@@ -2,7 +2,7 @@ package edu.sustech.xiangqi.model;
 
 public class ElephantPiece extends Piece {
     public ElephantPiece(boolean isRed) {
-        super("象", isRed);
+        super(isRed ? "相" : "象", isRed);
     }
 
     @Override

@@ -5,7 +5,7 @@ public class RookPiece extends Piece {
         this(true); // 默认红车
     }
     public RookPiece(boolean isRed) {
-        super("车", isRed);
+        super(isRed ? "俥" : "車", isRed);
     }
 
     @Override

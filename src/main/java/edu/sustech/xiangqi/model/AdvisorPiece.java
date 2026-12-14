@@ -4,7 +4,7 @@ package edu.sustech.xiangqi.model;
 
 public class AdvisorPiece extends Piece {
     public AdvisorPiece(boolean isRed) {
-        super("仕",isRed);
+        super(isRed ? "仕" : "士", isRed);
     }
 
     @Override

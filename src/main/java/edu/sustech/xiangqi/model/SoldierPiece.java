@@ -4,7 +4,7 @@ package edu.sustech.xiangqi.model;
 
 public class SoldierPiece extends Piece {
     public SoldierPiece(boolean isRed) {
-        super("兵", isRed);
+        super(isRed ? "兵" : "卒", isRed);
     }
 
     @Override

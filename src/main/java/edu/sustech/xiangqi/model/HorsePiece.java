@@ -2,7 +2,7 @@ package edu.sustech.xiangqi.model;
 
 public class HorsePiece extends Piece {
     public HorsePiece(boolean isRed) {
-        super("马", isRed);
+        super(isRed ? "傌" : "馬", isRed);
     }
 
     @Override
