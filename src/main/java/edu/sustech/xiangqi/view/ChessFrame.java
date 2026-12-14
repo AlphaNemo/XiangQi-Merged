@@ -72,6 +72,7 @@ public final class ChessFrame extends JFrame {
     private final FlatButton resign = new FlatButton("认输", Variant.DANGER);
     private final FlatButton draw = new FlatButton("提和", Variant.SECONDARY);
     private final FlatButton importButton = new FlatButton("导入棋谱", Variant.SECONDARY);
+    private final FlatButton undo = new FlatButton("悔棋", Variant.SECONDARY);
     private final FlatButton aiButton = new FlatButton("人机：关", Variant.SECONDARY);
     private final JComboBox<AiPlayer.Difficulty> difficultyBox =
             new JComboBox<>(AiPlayer.Difficulty.values());
@@ -289,6 +290,7 @@ public final class ChessFrame extends JFrame {
 
         importButton.addActionListener(event -> importManual());
         aiButton.addActionListener(event -> toggleAi());
+        undo.addActionListener(event -> undoMove());
 
         difficultyBox.setSelectedItem(AiPlayer.Difficulty.NORMAL);
         difficultyBox.setFont(ViewStyle.uiFont(Font.PLAIN, 13f));
@@ -318,6 +320,7 @@ public final class ChessFrame extends JFrame {
         card.add(aiRow);
         card.add(midRow);
         card.add(endRow);
+        card.add(undo);
         return card;
     }
 
@@ -588,6 +591,7 @@ public final class ChessFrame extends JFrame {
         importButton.setEnabled(!lanConnected && !aiThinking);
         aiButton.setEnabled(!active && !aiThinking);
         difficultyBox.setEnabled(!active && !aiThinking);
+        undo.setEnabled(!active && !aiThinking && !board.getHistory().isEmpty());
         setTitle(lanConnected
                 ? baseTitle + " [联机 · 对手: " + opponentName + " · 我方" + side(localIsRed) + "]"
                 : baseTitle);
@@ -635,6 +639,7 @@ public final class ChessFrame extends JFrame {
         lastMove.setText(move == null ? "上一步：—" : "上一步：" + move.getMovedPieceName() + " " + move);
         resign.setEnabled(!board.isGameOver());
         draw.setEnabled(!board.isGameOver());
+        undo.setEnabled(!lanConnected && !aiThinking && !board.getHistory().isEmpty());
 
         // 同步右侧着法记录列表
         List<MoveRecord> history = board.getHistory();
@@ -646,6 +651,24 @@ public final class ChessFrame extends JFrame {
         if (!historyModel.isEmpty()) {
             historyList.ensureIndexIsVisible(historyModel.getSize() - 1);
         }
+    }
+
+    // ---------- 悔棋 ----------
+
+    /** 撤销最后一步；人机模式下再撤电脑那步，回到玩家（红方）走棋。 */
+    private void undoMove() {
+        if (lanConnected || lanSession != null) {
+            JOptionPane.showMessageDialog(this, "联机对弈中不能悔棋。");
+            return;
+        }
+        if (aiThinking || board.getHistory().isEmpty()) {
+            return;
+        }
+        board.undo();
+        if (aiEnabled && !board.isRedTurn() && !board.getHistory().isEmpty()) {
+            board.undo();
+        }
+        controller.refreshGame();
     }
 
     // ---------- 人机对战 ----------
@@ -673,6 +696,7 @@ public final class ChessFrame extends JFrame {
         importButton.setEnabled(false);
         difficultyBox.setEnabled(false);
         loadMenuItem.setEnabled(false);
+        undo.setEnabled(false);
         refreshStatus();
 
         AiPlayer.Difficulty level = (AiPlayer.Difficulty) difficultyBox.getSelectedItem();

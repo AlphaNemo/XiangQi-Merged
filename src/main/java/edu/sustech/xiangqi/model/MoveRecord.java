@@ -35,6 +35,15 @@ public final class MoveRecord {
         return toCol;
     }
 
+    /** 供悔棋还原盘面：走动的棋子与被吃的棋子。 */
+    public Piece getMovedPiece() {
+        return movedPiece;
+    }
+
+    public Piece getCapturedPiece() {
+        return capturedPiece;
+    }
+
     public boolean hasCapture() {
         return capturedPiece != null;
     }

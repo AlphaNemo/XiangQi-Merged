@@ -217,6 +217,24 @@ public class Board {
         return copy;
     }
 
+    // ---------- 悔棋 ----------
+
+    /** 撤销最后一步并回到该方行棋；无历史时返回 false，当前对局不变。 */
+    public boolean undo() {
+        if (history.isEmpty()) {
+            return false;
+        }
+        MoveRecord last = history.remove(history.size() - 1);
+        pieces[last.getFromRow()][last.getFromCol()] = last.getMovedPiece();
+        pieces[last.getToRow()][last.getToCol()] = last.getCapturedPiece();
+        redTurn = last.getMovedPiece().isRed();
+        result = GameResult.ONGOING;
+        resultReason = "";
+        redDraw = blackDraw = false;
+        refreshCheck();
+        return true;
+    }
+
     /** 将帅是否受攻：包含普通棋子攻击与双方将帅照面。 */
     private boolean isGeneralAttacked(Piece[][] pos, boolean red) {
         int gr = -1, gc = -1;

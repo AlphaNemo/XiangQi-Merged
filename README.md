@@ -42,3 +42,11 @@
 人机与联机互斥：联机中不能开启人机，开启后创建/加入房间会提示先关闭。电脑思考期间禁用开关、难度框、导入棋谱与读取存档；导入棋谱或读档后若轮到黑方，电脑会自动应手。
 
 实现见 `model/AiPlayer.java`（子力估值 + negamax 搜索，`chooseMove(board, aiRed, difficulty)`）与 `model/Board.java` 新增的 `getLegalMoves()` / `copyForSearch()`（搜索在副本上进行，不改变真实棋局）；计算放在后台线程 `xiangqi-ai`，不卡界面。
+
+## 悔棋
+
+右侧控件卡片新增「悔棋」按钮，撤销最后一步：还原起点棋子、终点被吃子、行棋方与将军状态，并清除终局/提和标记；无历史、电脑思考中、联机对弈时按钮禁用（联机需双方同意，故不开放单方悔棋）。
+
+实现为 `model/Board.java` 的 `undo()`（返回 boolean），依赖 `MoveRecord` 新增的 `getMovedPiece()` / `getCapturedPiece()` 取回棋子对象；`ChessFrame.undoMove()` 撤销后调用 `controller.refreshGame()` 清除旧选中、刷新状态栏与右侧着法记录列表。
+
+人机对战开启时一次撤销两步（电脑应手 + 玩家那步），回到玩家执红走棋，避免撤一步后电脑立刻重新应手。棋谱导入、存读档的历史与撤销结果保持一致。
