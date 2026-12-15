@@ -16,6 +16,7 @@ import edu.sustech.xiangqi.view.UiComponents.StatusBadge;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
+import javax.swing.BoxLayout;
 import javax.swing.ButtonGroup;
 import javax.swing.DefaultListModel;
 import javax.swing.JComboBox;
@@ -71,6 +72,8 @@ public final class ChessFrame extends JFrame {
     private final JLabel redClockLabel = new JLabel("红 --:--");
     private final JLabel blackClockLabel = new JLabel("黑 --:--");
     private final JLabel lastMove = new JLabel();
+    private final JLabel hintLabel = new JLabel("");
+    private final JLabel materialLabel = new JLabel("");
     private final DefaultListModel<String> historyModel = new DefaultListModel<>();
     private final JList<String> historyList = new JList<>(historyModel);
     private final GameClock gameClock;
@@ -121,6 +124,7 @@ public final class ChessFrame extends JFrame {
         boardPanel = new BoardPanel(board);
         controller = new ChessController(board, boardPanel, this::refreshStatus);
         controller.setAfterMove(this::maybeAiMove);
+        controller.setOnMoveFailed(this::showMoveError);
         boardPanel.addMouseListener(controller);
 
         setupMenuBar(saves);
@@ -318,10 +322,27 @@ public final class ChessFrame extends JFrame {
 
         lastMove.setFont(ViewStyle.uiFont(Font.PLAIN, 12.5f));
         lastMove.setForeground(ViewStyle.MUTED_TEXT);
+        hintLabel.setFont(ViewStyle.uiFont(Font.PLAIN, 12.5f));
+        hintLabel.setForeground(ViewStyle.RED_PIECE);
+        hintLabel.setVisible(false);
+        materialLabel.setFont(ViewStyle.uiFont(Font.PLAIN, 12.5f));
+        materialLabel.setForeground(ViewStyle.MUTED_TEXT);
+        materialLabel.setVisible(false);
+
+        // 三行信息叠在状态卡片底部；不可见的标签不占空间
+        JPanel bottom = new JPanel();
+        bottom.setOpaque(false);
+        bottom.setLayout(new BoxLayout(bottom, BoxLayout.Y_AXIS));
+        lastMove.setAlignmentX(0.0f);
+        hintLabel.setAlignmentX(0.0f);
+        materialLabel.setAlignmentX(0.0f);
+        bottom.add(lastMove);
+        bottom.add(hintLabel);
+        bottom.add(materialLabel);
 
         card.add(topRow, BorderLayout.NORTH);
         card.add(centerBox, BorderLayout.CENTER);
-        card.add(lastMove, BorderLayout.SOUTH);
+        card.add(bottom, BorderLayout.SOUTH);
         return card;
     }
 
@@ -717,6 +738,7 @@ public final class ChessFrame extends JFrame {
         setTitle(lanConnected
                 ? baseTitle + " [联机 · 对手: " + opponentName + " · 我方" + side(localIsRed) + "]"
                 : baseTitle);
+        materialLabel.setVisible(aiEnabled && !lanConnected);
     }
 
     private static int parsePort(String text) {
@@ -729,6 +751,9 @@ public final class ChessFrame extends JFrame {
     }
 
     private void refreshStatus() {
+        hintLabel.setText("");
+        hintLabel.setVisible(false);
+        updateMaterial();
         boolean red = board.isRedTurn();
         if (lanConnected) {
             modeBadge.setText("局域网联机 · 我方" + side(localIsRed));
@@ -831,6 +856,29 @@ public final class ChessFrame extends JFrame {
         boardPanel.applyTheme();
         refreshStatus();
         repaint();
+    }
+
+    /** 显示棋规拒绝这次走棋的具体原因。 */
+    private void showMoveError() {
+        String reason = board.getLastMoveError();
+        hintLabel.setText(reason.isEmpty() ? "" : "走棋失败：" + reason);
+        hintLabel.setVisible(!reason.isEmpty());
+    }
+
+    /** 子力差实时显示，仅人机对战模式下可见；与 AiPlayer 共用同一份子力估值。 */
+    private void updateMaterial() {
+        if (!aiEnabled || lanConnected) {
+            materialLabel.setVisible(false);
+            return;
+        }
+        int red = AiPlayer.material(board, true);
+        int black = AiPlayer.material(board, false);
+        int diff = red - black;
+        materialLabel.setText("子力 红 " + red + " / 黑 " + black
+                + " · 差 " + (diff > 0 ? "+" : "") + diff);
+        materialLabel.setForeground(diff > 0 ? ViewStyle.RED_PIECE
+                : diff < 0 ? ViewStyle.BLACK_PIECE : ViewStyle.MUTED_TEXT);
+        materialLabel.setVisible(true);
     }
 
     // ---------- 悔棋 ----------

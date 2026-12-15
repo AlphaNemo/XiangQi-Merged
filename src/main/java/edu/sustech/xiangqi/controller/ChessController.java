@@ -29,6 +29,7 @@ public class ChessController extends MouseAdapter {
     // 人机对战：null 表示双方可操作；非 null 表示只允许玩家操作该颜色
     private Boolean humanSideRed = null;
     private Runnable afterMove = null;
+    private Runnable onMoveFailed = null;
 
     public ChessController(Board board, BoardPanel boardPanel, Runnable refreshStatus) {
         this.board = board;
@@ -51,6 +52,11 @@ public class ChessController extends MouseAdapter {
     /** 玩家成功走棋后的回调，用来触发电脑应手。 */
     public void setAfterMove(Runnable callback) {
         afterMove = callback;
+    }
+
+    /** 走棋被棋规拒绝时的回调，界面据此显示具体原因。 */
+    public void setOnMoveFailed(Runnable callback) {
+        onMoveFailed = callback;
     }
 
     public void refreshGame() {
@@ -116,6 +122,8 @@ public class ChessController extends MouseAdapter {
             if (afterMove != null) {
                 afterMove.run();
             }
+        } else if (onMoveFailed != null) {
+            onMoveFailed.run();
         }
     }
 
