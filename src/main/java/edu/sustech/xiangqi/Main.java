@@ -18,9 +18,14 @@ public class Main {
             Path directory = Path.of(System.getProperty("user.home"), ".xiangqi");
             AccountService accounts = new AccountService(directory);
             SaveRepository saves = new SaveRepository(directory.resolve("saves"));
-            LoginFrame loginFrame = new LoginFrame(accounts,
-                    session -> new ChessFrame(new Board(), session, saves).setVisible(true));
-            loginFrame.setVisible(true);
+            showLogin(accounts, saves);
         });
+    }
+
+    private static void showLogin(AccountService accounts, SaveRepository saves) {
+        LoginFrame loginFrame = new LoginFrame(accounts,
+                session -> new ChessFrame(new Board(), session, saves,
+                        () -> showLogin(accounts, saves)).setVisible(true));
+        loginFrame.setVisible(true);
     }
 }

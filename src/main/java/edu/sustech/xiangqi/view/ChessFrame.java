@@ -59,6 +59,7 @@ public final class ChessFrame extends JFrame {
     private static final int SIDEBAR_WIDTH = 272;
 
     private final Session session;
+    private final Runnable onLogout;
     private final String baseTitle;
     private final BoardPanel boardPanel;
     private final Board board;
@@ -80,6 +81,7 @@ public final class ChessFrame extends JFrame {
     private JMenu lanMenu;
     private JMenu timerMenu;
     private JMenu themeMenu;
+    private JMenu accountMenu;
     private JLabel historyTitle;
     private JScrollPane historyScrollPane;
 
@@ -105,8 +107,13 @@ public final class ChessFrame extends JFrame {
     private JDialog pendingDialog;
 
     public ChessFrame(Board board, Session session, SaveRepository saves) {
+        this(board, session, saves, null);
+    }
+
+    public ChessFrame(Board board, Session session, SaveRepository saves, Runnable onLogout) {
         super(session.isGuest() ? "中国象棋 · 游客" : "中国象棋 · " + session.getUsername());
         this.session = session;
+        this.onLogout = onLogout;
         this.baseTitle = getTitle();
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         this.board = board;
@@ -236,6 +243,19 @@ public final class ChessFrame extends JFrame {
             themeMenu.add(item);
         }
 
+        accountMenu = new JMenu("账号");
+        accountMenu.setFont(menuFont);
+        accountMenu.setForeground(ViewStyle.TEXT);
+        JMenuItem userInfoItem = new JMenuItem("当前：" + (session.isGuest() ? "游客" : session.getUsername()));
+        userInfoItem.setFont(menuFont);
+        userInfoItem.setEnabled(false);
+        JMenuItem logoutItem = new JMenuItem("退出登录");
+        logoutItem.setFont(menuFont);
+        logoutItem.addActionListener(e -> handleLogout());
+        accountMenu.add(userInfoItem);
+        accountMenu.addSeparator();
+        accountMenu.add(logoutItem);
+
         menuBar = new JMenuBar();
         menuBar.setBackground(ViewStyle.SURFACE);
         menuBar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, ViewStyle.BORDER));
@@ -243,7 +263,30 @@ public final class ChessFrame extends JFrame {
         menuBar.add(lanMenu);
         menuBar.add(timerMenu);
         menuBar.add(themeMenu);
+        menuBar.add(accountMenu);
         setJMenuBar(menuBar);
+    }
+
+    private void handleLogout() {
+        String message = (lanConnected && lanSession != null)
+                ? "当前处于局域网联机中，退出登录将断开联机并返回登录界面，确定要退出吗？"
+                : "确定要退出当前账号并返回登录界面吗？";
+        int choice = JOptionPane.showConfirmDialog(this, message, "退出登录",
+                JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+        if (choice != JOptionPane.YES_OPTION) {
+            return;
+        }
+        closePendingDialog();
+        gameClock.stop();
+        boardPanel.clearAnimations();
+        if (lanSession != null) {
+            lanSession.close();
+            lanSession = null;
+        }
+        dispose();
+        if (onLogout != null) {
+            onLogout.run();
+        }
     }
 
     private RoundedPanel buildStatusCard() {
@@ -772,6 +815,7 @@ public final class ChessFrame extends JFrame {
         lanMenu.setForeground(ViewStyle.TEXT);
         timerMenu.setForeground(ViewStyle.TEXT);
         themeMenu.setForeground(ViewStyle.TEXT);
+        accountMenu.setForeground(ViewStyle.TEXT);
 
         lastMove.setForeground(ViewStyle.MUTED_TEXT);
         historyTitle.setForeground(ViewStyle.MUTED_TEXT);
