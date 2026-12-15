@@ -63,7 +63,7 @@ public final class LanSession {
         List<String> result = new ArrayList<>();
         try {
             for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                if (!ni.isUp() || ni.isLoopback() || ni.isVirtual()) {
+                if (!ni.isUp() || ni.isLoopback() || ni.isVirtual() || isLikelyVirtualInterface(ni)) {
                     continue;
                 }
                 for (InetAddress addr : Collections.list(ni.getInetAddresses())) {
@@ -76,6 +76,22 @@ public final class LanSession {
             // 忽略网卡枚举异常，回退到空列表
         }
         return result;
+    }
+
+    private static boolean isLikelyVirtualInterface(NetworkInterface ni) {
+        String name = (ni.getName() + " " + ni.getDisplayName()).toLowerCase();
+        return name.contains("vmware")
+                || name.contains("virtualbox")
+                || name.contains("vbox")
+                || name.contains("hyper-v")
+                || name.contains("vethernet")
+                || name.contains("wsl")
+                || name.contains("docker")
+                || name.contains("tailscale")
+                || name.contains("zerotier")
+                || name.contains("tap")
+                || name.contains("tun")
+                || name.contains("vpn");
     }
 
     private void runHost(ServerSocket server, String localName, boolean hostIsRed) {
@@ -140,6 +156,7 @@ public final class LanSession {
 
     private void attachSocket(Socket s) throws IOException {
         s.setTcpNoDelay(true);
+        s.setKeepAlive(true);
         this.socket = s;
         this.out = new PrintWriter(new OutputStreamWriter(s.getOutputStream(), StandardCharsets.UTF_8), true);
     }
@@ -175,7 +192,11 @@ public final class LanSession {
             }
         } catch (IOException e) {
             if (!closed.get()) {
-                disconnect("网络连接中断");
+                String detail = e.getMessage();
+                String reason = (detail == null || detail.isBlank())
+                        ? "网络连接中断（" + e.getClass().getSimpleName() + "）"
+                        : "网络连接中断（" + e.getClass().getSimpleName() + ": " + detail + "）";
+                disconnect(reason);
             }
         }
     }
