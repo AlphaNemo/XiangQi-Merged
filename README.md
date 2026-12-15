@@ -50,3 +50,8 @@
 实现为 `model/Board.java` 的 `undo()`（返回 boolean），依赖 `MoveRecord` 新增的 `getMovedPiece()` / `getCapturedPiece()` 取回棋子对象；`ChessFrame.undoMove()` 撤销后调用 `controller.refreshGame()` 清除旧选中、刷新状态栏与右侧着法记录列表。
 
 人机对战开启时一次撤销两步（电脑应手 + 玩家那步），回到玩家执红走棋，避免撤一步后电脑立刻重新应手。棋谱导入、存读档的历史与撤销结果保持一致。
+
+## 子力差实时显示与走棋失败原因提示
+
+- **子力差**：仅人机对战模式下在状态卡片显示「子力 红 X / 黑 Y · 差 ±N」，落子、悔棋、导入棋谱、读档后实时刷新；联机或单机模式隐藏。实现为 `AiPlayer.material(Board, boolean)`，`AiPlayer.evaluate()` 复用同一方法，界面与 AI 共用一份子力定义（车900/炮450/马400/士象200/兵卒100，过河兵卒 +60，将帅 10000）。
+- **失败原因**：点击落子被棋规拒绝时，状态卡片显示具体原因（如「马走日，且不能蹩马腿」「不能送将或将帅照面」「现在轮到黑方走棋」），成功落子后自动清除。实现为 `Board.getLastMoveError()`，`tryMove()` 各失败分支经 `failMove()` 记录原因，成功落子与 `reset()` 后清空；`ChessController.setOnMoveFailed()` 在失败时通知界面。AI 搜索在 `copyForSearch()` 副本上进行，不会污染真实棋局的失败原因。

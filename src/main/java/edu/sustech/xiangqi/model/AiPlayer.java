@@ -88,18 +88,13 @@ public final class AiPlayer {
         return best;
     }
 
-    /** 从 side 视角评估局面：己方子力减对方子力。 */
-    private static int evaluate(Board board, boolean side) {
-        if (board.isGameOver()) {
-            Boolean winner = board.getWinnerIsRed();
-            return winner == null ? 0 : (winner == side ? WIN : -WIN);
-        }
-
-        int score = 0;
+    /** 某方子力总和（含过河兵卒加成）：界面显示与 AI 估值共用同一份定义。 */
+    public static int material(Board board, boolean red) {
+        int total = 0;
         for (int r = 0; r < Board.ROWS; r++) {
             for (int c = 0; c < Board.COLS; c++) {
                 Piece piece = board.getPieceAt(r, c);
-                if (piece == null) {
+                if (piece == null || piece.isRed() != red) {
                     continue;
                 }
                 int value = value(piece);
@@ -108,10 +103,19 @@ public final class AiPlayer {
                         && (piece.isRed() ? r <= 4 : r >= 5)) {
                     value += 60;
                 }
-                score += piece.isRed() == side ? value : -value;
+                total += value;
             }
         }
-        return score;
+        return total;
+    }
+
+    /** 从 side 视角评估局面：己方子力减对方子力。 */
+    private static int evaluate(Board board, boolean side) {
+        if (board.isGameOver()) {
+            Boolean winner = board.getWinnerIsRed();
+            return winner == null ? 0 : (winner == side ? WIN : -WIN);
+        }
+        return material(board, side) - material(board, !side);
     }
 
     private static int value(Piece piece) {
