@@ -5,8 +5,11 @@ import edu.sustech.xiangqi.model.MoveRecord;
 import edu.sustech.xiangqi.model.Piece;
 
 import javax.swing.JPanel;
+import javax.swing.Timer;
+import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
+import java.awt.Composite;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -32,12 +35,10 @@ public final class BoardPanel extends JPanel {
     private static final int PIECE_RADIUS = 21;
     private static final int HIT_RADIUS = 23;
 
-    private static final Color RIVER_TEXT_COLOR = new Color(0x52, 0x60, 0x5B);
-    private static final Color PIECE_SHADOW = new Color(30, 40, 36, 38);
-    private static final Color RED_INNER_RING = new Color(0xB8, 0x3B, 0x3B, 110);
-    private static final Color BLACK_INNER_RING = new Color(0x22, 0x29, 0x27, 90);
-    private static final Color HINT_DOT_COLOR = new Color(0x2F, 0x5D, 0x62, 105);
-    private static final Color HINT_CAPTURE_COLOR = new Color(0xB8, 0x3B, 0x3B, 150);
+    private static final int ANIM_TICK_MS = 16;
+    private static final long MOVE_ANIM_MS = 180L;
+    private static final long RIPPLE_ANIM_MS = 280L;
+    private static final long CHECK_BANNER_MS = 900L;
 
     private static final int[][] CANNON_MARKS = {
             {2, 1}, {2, 7}, {7, 1}, {7, 7}
@@ -48,9 +49,19 @@ public final class BoardPanel extends JPanel {
     };
 
     private final Board board;
+    private final Timer animTimer;
     private int highlightedRow = -1;
     private int highlightedCol = -1;
     private boolean flipped = false;
+
+    private Piece animPiece;
+    private int animFromRow = -1;
+    private int animFromCol = -1;
+    private int animToRow = -1;
+    private int animToCol = -1;
+    private boolean animCapture;
+    private long animMoveStartMs;
+    private long checkBannerStartMs;
 
     /**
      * 创建绑定到指定棋盘模型的面板。
@@ -59,6 +70,7 @@ public final class BoardPanel extends JPanel {
      */
     public BoardPanel(Board board) {
         this.board = board;
+        this.animTimer = new Timer(ANIM_TICK_MS, e -> onAnimTick());
         setOpaque(true);
         setBackground(ViewStyle.BOARD_BG_TOP);
         setPreferredSize(new Dimension(
@@ -72,6 +84,74 @@ public final class BoardPanel extends JPanel {
                 setCursor(Cursor.getPredefinedCursor(p != null ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR));
             }
         });
+    }
+
+    /** 主题切换后刷新棋盘背景与重绘。 */
+    public void applyTheme() {
+        setBackground(ViewStyle.BOARD_BG_TOP);
+        repaint();
+    }
+
+    /** 启动一次落子滑行与（如有）吃子涟漪动画。 */
+    public void animateMove(MoveRecord move) {
+        if (move == null) {
+            clearAnimations();
+            return;
+        }
+        Piece moved = move.getMovedPiece();
+        if (moved == null) {
+            moved = board.getPieceAt(move.getToRow(), move.getToCol());
+        }
+        if (moved == null) {
+            return;
+        }
+        animPiece = moved;
+        animFromRow = move.getFromRow();
+        animFromCol = move.getFromCol();
+        animToRow = move.getToRow();
+        animToCol = move.getToCol();
+        animCapture = move.getCapturedPiece() != null;
+        animMoveStartMs = System.currentTimeMillis();
+        if (!animTimer.isRunning()) {
+            animTimer.start();
+        }
+        repaint();
+    }
+
+    /** 在棋盘中央短暂浮现半透明“將軍”印章提示。 */
+    public void showCheckBanner() {
+        checkBannerStartMs = System.currentTimeMillis();
+        if (!animTimer.isRunning()) {
+            animTimer.start();
+        }
+        repaint();
+    }
+
+    /** 立即停止并清除所有动画状态（重开、读档、导入、悔棋时调用）。 */
+    public void clearAnimations() {
+        animPiece = null;
+        animCapture = false;
+        animMoveStartMs = 0L;
+        checkBannerStartMs = 0L;
+        animTimer.stop();
+        repaint();
+    }
+
+    private void onAnimTick() {
+        long now = System.currentTimeMillis();
+        boolean moveActive = animPiece != null && (now - animMoveStartMs) < Math.max(MOVE_ANIM_MS, RIPPLE_ANIM_MS);
+        boolean bannerActive = checkBannerStartMs > 0 && (now - checkBannerStartMs) < CHECK_BANNER_MS;
+        if (!moveActive) {
+            animPiece = null;
+            animCapture = false;
+        }
+        if (!bannerActive) {
+            checkBannerStartMs = 0L;
+        }
+        if (!moveActive && !bannerActive) {
+            animTimer.stop();
+        }
+        repaint();
     }
 
     /**
@@ -137,7 +217,15 @@ public final class BoardPanel extends JPanel {
         }
 
         drawLegalMoveHints(g);
-        drawPieces(g);
+        long now = System.currentTimeMillis();
+        boolean sliding = animPiece != null && (now - animMoveStartMs) < MOVE_ANIM_MS;
+        drawPieces(g, sliding);
+        if (animPiece != null) {
+            drawMoveAnimations(g, now, sliding);
+        }
+        if (checkBannerStartMs > 0 && (now - checkBannerStartMs) < CHECK_BANNER_MS) {
+            drawCheckBanner(g, now);
+        }
         g.dispose();
     }
 
@@ -180,7 +268,7 @@ public final class BoardPanel extends JPanel {
             drawStarMark(g, pos[0], pos[1]);
         }
 
-        g.setColor(RIVER_TEXT_COLOR);
+        g.setColor(ViewStyle.RIVER_TEXT);
         g.setFont(ViewStyle.serifFont(Font.BOLD, 24f));
         int riverY = (screenY(4) + screenY(5)) / 2;
         drawCenteredText(g, "楚 河", screenX(2), riverY);
@@ -247,11 +335,11 @@ public final class BoardPanel extends JPanel {
             int ty = screenY(move[2]);
             Piece target = board.getPieceAt(move[2], move[3]);
             if (target == null) {
-                g.setColor(HINT_DOT_COLOR);
+                g.setColor(ViewStyle.HINT_DOT);
                 int r = 6;
                 g.fillOval(tx - r, ty - r, r * 2, r * 2);
             } else {
-                g.setColor(HINT_CAPTURE_COLOR);
+                g.setColor(ViewStyle.HINT_CAPTURE);
                 g.setStroke(new BasicStroke(2.4f));
                 int r = PIECE_RADIUS + 3;
                 g.drawOval(tx - r, ty - r, r * 2, r * 2);
@@ -259,54 +347,119 @@ public final class BoardPanel extends JPanel {
         }
     }
 
-    private void drawPieces(Graphics2D g) {
+    private void drawPieces(Graphics2D g, boolean sliding) {
         Font pieceFont = ViewStyle.serifFont(Font.BOLD, 26f);
         for (int row = 0; row < Board.ROWS; row++) {
             for (int col = 0; col < Board.COLS; col++) {
+                if (sliding && row == animToRow && col == animToCol) {
+                    continue;
+                }
                 Piece piece = board.getPieceAt(row, col);
                 if (piece == null) {
                     continue;
                 }
-
                 int x = screenX(col);
                 int y = screenY(row);
-
-                // 选中外环
-                if (row == highlightedRow && col == highlightedCol) {
-                    g.setColor(ViewStyle.ACCENT);
-                    g.setStroke(new BasicStroke(2.6f));
-                    int ringR = PIECE_RADIUS + 4;
-                    g.drawOval(x - ringR, y - ringR, ringR * 2, ringR * 2);
-                }
-
-                // 底层微阴影
-                g.setColor(PIECE_SHADOW);
-                g.fillOval(x - PIECE_RADIUS + 1, y - PIECE_RADIUS + 2,
-                        PIECE_RADIUS * 2, PIECE_RADIUS * 2);
-
-                // 宣纸白底圆面
-                g.setColor(ViewStyle.PIECE_BG);
-                g.fillOval(x - PIECE_RADIUS, y - PIECE_RADIUS,
-                        PIECE_RADIUS * 2, PIECE_RADIUS * 2);
-
-                // 细外圈
-                g.setColor(ViewStyle.BOARD_LINE);
-                g.setStroke(new BasicStroke(1.6f));
-                g.drawOval(x - PIECE_RADIUS, y - PIECE_RADIUS,
-                        PIECE_RADIUS * 2, PIECE_RADIUS * 2);
-
-                // 细内圈
-                g.setColor(piece.isRed() ? RED_INNER_RING : BLACK_INNER_RING);
-                g.setStroke(new BasicStroke(1.0f));
-                int innerR = PIECE_RADIUS - 3;
-                g.drawOval(x - innerR, y - innerR, innerR * 2, innerR * 2);
-
-                // 棋子文字
-                g.setColor(piece.isRed() ? ViewStyle.RED_PIECE : ViewStyle.BLACK_PIECE);
-                g.setFont(pieceFont);
-                drawCenteredText(g, piece.getName(), x, y);
+                boolean selected = (row == highlightedRow && col == highlightedCol);
+                drawSinglePiece(g, piece, x, y, selected, pieceFont);
             }
         }
+    }
+
+    private void drawSinglePiece(Graphics2D g, Piece piece, int x, int y, boolean selected, Font pieceFont) {
+        // 选中外环
+        if (selected) {
+            g.setColor(ViewStyle.ACCENT);
+            g.setStroke(new BasicStroke(2.6f));
+            int ringR = PIECE_RADIUS + 4;
+            g.drawOval(x - ringR, y - ringR, ringR * 2, ringR * 2);
+        }
+
+        // 底层微阴影
+        g.setColor(ViewStyle.PIECE_SHADOW);
+        g.fillOval(x - PIECE_RADIUS + 1, y - PIECE_RADIUS + 2,
+                PIECE_RADIUS * 2, PIECE_RADIUS * 2);
+
+        // 棋子圆面
+        g.setColor(ViewStyle.PIECE_BG);
+        g.fillOval(x - PIECE_RADIUS, y - PIECE_RADIUS,
+                PIECE_RADIUS * 2, PIECE_RADIUS * 2);
+
+        // 细外圈
+        g.setColor(ViewStyle.BOARD_LINE);
+        g.setStroke(new BasicStroke(1.6f));
+        g.drawOval(x - PIECE_RADIUS, y - PIECE_RADIUS,
+                PIECE_RADIUS * 2, PIECE_RADIUS * 2);
+
+        // 细内圈
+        g.setColor(piece.isRed() ? ViewStyle.RED_INNER_RING : ViewStyle.BLACK_INNER_RING);
+        g.setStroke(new BasicStroke(1.0f));
+        int innerR = PIECE_RADIUS - 3;
+        g.drawOval(x - innerR, y - innerR, innerR * 2, innerR * 2);
+
+        // 棋子文字
+        g.setColor(piece.isRed() ? ViewStyle.RED_PIECE : ViewStyle.BLACK_PIECE);
+        g.setFont(pieceFont);
+        drawCenteredText(g, piece.getName(), x, y);
+    }
+
+    private void drawMoveAnimations(Graphics2D g, long now, boolean sliding) {
+        long elapsed = Math.max(0L, now - animMoveStartMs);
+        if (animCapture && elapsed < RIPPLE_ANIM_MS) {
+            float p = elapsed / (float) RIPPLE_ANIM_MS;
+            int tx = screenX(animToCol);
+            int ty = screenY(animToRow);
+            int r = Math.round(PIECE_RADIUS + 18 * p);
+            int alpha = Math.max(0, Math.round(180 * (1f - p)));
+            Color base = ViewStyle.RED_PIECE;
+            g.setColor(new Color(base.getRed(), base.getGreen(), base.getBlue(), alpha));
+            g.setStroke(new BasicStroke(2.5f * (1f - 0.5f * p)));
+            g.drawOval(tx - r, ty - r, r * 2, r * 2);
+        }
+
+        if (sliding) {
+            double t = Math.min(1.0, elapsed / (double) MOVE_ANIM_MS);
+            double ease = 1.0 - Math.pow(1.0 - t, 3.0);
+            int fx = screenX(animFromCol);
+            int fy = screenY(animFromRow);
+            int tx = screenX(animToCol);
+            int ty = screenY(animToRow);
+            int cx = (int) Math.round(fx + (tx - fx) * ease);
+            int cy = (int) Math.round(fy + (ty - fy) * ease);
+            drawSinglePiece(g, animPiece, cx, cy, false, ViewStyle.serifFont(Font.BOLD, 26f));
+        }
+    }
+
+    private void drawCheckBanner(Graphics2D g, long now) {
+        long elapsed = Math.max(0L, now - checkBannerStartMs);
+        float alpha;
+        if (elapsed < 150L) {
+            alpha = elapsed / 150f;
+        } else if (elapsed > CHECK_BANNER_MS - 300L) {
+            alpha = Math.max(0f, (CHECK_BANNER_MS - elapsed) / 300f);
+        } else {
+            alpha = 1f;
+        }
+
+        Composite oldComposite = g.getComposite();
+        g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.88f * alpha));
+
+        int cx = getWidth() / 2;
+        int cy = getHeight() / 2;
+        int w = 132;
+        int h = 54;
+        int x = cx - w / 2;
+        int y = cy - h / 2;
+
+        g.setColor(ViewStyle.PIECE_BG);
+        g.fillRoundRect(x, y, w, h, 14, 14);
+        g.setColor(ViewStyle.RED_PIECE);
+        g.setStroke(new BasicStroke(2.6f));
+        g.drawRoundRect(x, y, w, h, 14, 14);
+
+        g.setFont(ViewStyle.calligraphyFont(Font.BOLD, 30f));
+        drawCenteredText(g, "將 軍", cx, cy);
+        g.setComposite(oldComposite);
     }
 
     private void drawGridLine(Graphics2D g, int fromRow, int fromCol, int toRow, int toCol) {

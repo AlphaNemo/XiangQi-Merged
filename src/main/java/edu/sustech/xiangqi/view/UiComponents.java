@@ -30,10 +30,17 @@ final class UiComponents {
         private final int arc;
         private final Color bg;
         private final Color borderColor;
+        private final boolean followTheme;
         private final boolean drawShadow;
 
         RoundedPanel(LayoutManager layout, int arc, boolean drawShadow) {
-            this(layout, arc, ViewStyle.SURFACE, ViewStyle.BORDER, drawShadow);
+            super(layout);
+            this.arc = arc;
+            this.bg = null;
+            this.borderColor = null;
+            this.followTheme = true;
+            this.drawShadow = drawShadow;
+            setOpaque(false);
         }
 
         RoundedPanel(LayoutManager layout, int arc, Color bg, Color borderColor, boolean drawShadow) {
@@ -41,6 +48,7 @@ final class UiComponents {
             this.arc = arc;
             this.bg = bg;
             this.borderColor = borderColor;
+            this.followTheme = false;
             this.drawShadow = drawShadow;
             setOpaque(false);
         }
@@ -58,10 +66,12 @@ final class UiComponents {
                 g.setColor(new Color(30, 38, 36, 8));
                 g.fillRoundRect(shadowPad - 1, shadowPad + 3, w + 2, h + 1, arc + 2, arc + 2);
             }
-            g.setColor(bg);
+            Color fill = followTheme ? ViewStyle.SURFACE : bg;
+            Color stroke = followTheme ? ViewStyle.BORDER : borderColor;
+            g.setColor(fill);
             g.fillRoundRect(shadowPad, shadowPad, w - 1, h - 1, arc, arc);
-            if (borderColor != null) {
-                g.setColor(borderColor);
+            if (stroke != null) {
+                g.setColor(stroke);
                 g.setStroke(new BasicStroke(1f));
                 g.drawRoundRect(shadowPad, shadowPad, w - 1, h - 1, arc, arc);
             }

@@ -105,6 +105,10 @@ public class ChessController extends MouseAdapter {
         int fromRow = selectedRow;
         int fromCol = selectedCol;
         if (board.tryMove(fromRow, fromCol, row, col)) {
+            boardPanel.animateMove(board.getLastMove());
+            if (!board.isGameOver() && board.isInCheck(board.isRedTurn())) {
+                boardPanel.showCheckBanner();
+            }
             refreshGame();
             if (onLocalMove != null) {
                 onLocalMove.onMove(fromRow, fromCol, row, col);

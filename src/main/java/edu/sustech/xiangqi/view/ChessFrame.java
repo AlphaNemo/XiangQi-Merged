@@ -16,6 +16,7 @@ import edu.sustech.xiangqi.view.UiComponents.StatusBadge;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
+import javax.swing.ButtonGroup;
 import javax.swing.DefaultListModel;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
@@ -29,6 +30,7 @@ import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JRadioButtonMenuItem;
 import javax.swing.JScrollPane;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
@@ -65,9 +67,21 @@ public final class ChessFrame extends JFrame {
     private final StatusBadge modeBadge = new StatusBadge("单机对弈");
     private final SideDot sideDot = new SideDot();
     private final JLabel status = new JLabel();
+    private final JLabel redClockLabel = new JLabel("红 --:--");
+    private final JLabel blackClockLabel = new JLabel("黑 --:--");
     private final JLabel lastMove = new JLabel();
     private final DefaultListModel<String> historyModel = new DefaultListModel<>();
     private final JList<String> historyList = new JList<>(historyModel);
+    private final GameClock gameClock;
+
+    private JPanel contentPanel;
+    private JMenuBar menuBar;
+    private JMenu gameMenu;
+    private JMenu lanMenu;
+    private JMenu timerMenu;
+    private JMenu themeMenu;
+    private JLabel historyTitle;
+    private JScrollPane historyScrollPane;
 
     private final FlatButton resign = new FlatButton("认输", Variant.DANGER);
     private final FlatButton draw = new FlatButton("提和", Variant.SECONDARY);
@@ -96,6 +110,7 @@ public final class ChessFrame extends JFrame {
         this.baseTitle = getTitle();
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         this.board = board;
+        this.gameClock = new GameClock(this::refreshClocks, this::handleClockTimeout);
         boardPanel = new BoardPanel(board);
         controller = new ChessController(board, boardPanel, this::refreshStatus);
         controller.setAfterMove(this::maybeAiMove);
@@ -117,16 +132,17 @@ public final class ChessFrame extends JFrame {
         sidebar.add(buildHistoryCard(), BorderLayout.CENTER);
         sidebar.add(buildControlsCard(), BorderLayout.SOUTH);
 
-        JPanel content = new JPanel(new BorderLayout(16, 0));
-        content.setBackground(ViewStyle.BACKGROUND);
-        content.setBorder(BorderFactory.createEmptyBorder(16, 18, 16, 18));
-        content.add(boardCard, BorderLayout.CENTER);
-        content.add(sidebar, BorderLayout.EAST);
-        setContentPane(content);
+        contentPanel = new JPanel(new BorderLayout(16, 0));
+        contentPanel.setBackground(ViewStyle.BACKGROUND);
+        contentPanel.setBorder(BorderFactory.createEmptyBorder(16, 18, 16, 18));
+        contentPanel.add(boardCard, BorderLayout.CENTER);
+        contentPanel.add(sidebar, BorderLayout.EAST);
+        setContentPane(contentPanel);
 
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
+                gameClock.stop();
                 if (lanSession != null) {
                     lanSession.close();
                 }
@@ -142,9 +158,9 @@ public final class ChessFrame extends JFrame {
     private void setupMenuBar(SaveRepository saves) {
         Font menuFont = ViewStyle.uiFont(Font.PLAIN, 13f);
 
-        JMenu game = new JMenu("存档");
-        game.setFont(menuFont);
-        game.setForeground(ViewStyle.TEXT);
+        gameMenu = new JMenu("存档");
+        gameMenu.setFont(menuFont);
+        gameMenu.setForeground(ViewStyle.TEXT);
         JMenuItem save = new JMenuItem("保存当前棋局");
         save.setFont(menuFont);
         save.setEnabled(!session.isGuest());
@@ -161,16 +177,18 @@ public final class ChessFrame extends JFrame {
         loadMenuItem.addActionListener(event -> {
             try {
                 saves.load(session, board);
+                boardPanel.clearAnimations();
+                gameClock.reset();
                 controller.refreshGame();
                 maybeAiMove();
             } catch (IOException e) {
                 showError(e);
             }
         });
-        game.add(save);
-        game.add(loadMenuItem);
+        gameMenu.add(save);
+        gameMenu.add(loadMenuItem);
 
-        JMenu lanMenu = new JMenu("联机");
+        lanMenu = new JMenu("联机");
         lanMenu.setFont(menuFont);
         lanMenu.setForeground(ViewStyle.TEXT);
         hostMenuItem.setFont(menuFont);
@@ -185,12 +203,47 @@ public final class ChessFrame extends JFrame {
         lanMenu.addSeparator();
         lanMenu.add(disconnectMenuItem);
 
-        JMenuBar menu = new JMenuBar();
-        menu.setBackground(ViewStyle.SURFACE);
-        menu.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, ViewStyle.BORDER));
-        menu.add(game);
-        menu.add(lanMenu);
-        setJMenuBar(menu);
+        timerMenu = new JMenu("计时");
+        timerMenu.setFont(menuFont);
+        timerMenu.setForeground(ViewStyle.TEXT);
+        ButtonGroup timerGroup = new ButtonGroup();
+        for (GameClock.TimeControl tc : GameClock.TimeControl.values()) {
+            JRadioButtonMenuItem item = new JRadioButtonMenuItem(tc.toString(), tc == gameClock.getTimeControl());
+            item.setFont(menuFont);
+            item.addActionListener(event -> {
+                gameClock.setTimeControl(tc);
+                if (!board.isGameOver() && !gameClock.isUnlimited()) {
+                    gameClock.start(board.isRedTurn());
+                }
+                refreshClocks();
+            });
+            timerGroup.add(item);
+            timerMenu.add(item);
+        }
+
+        themeMenu = new JMenu("主题");
+        themeMenu.setFont(menuFont);
+        themeMenu.setForeground(ViewStyle.TEXT);
+        ButtonGroup themeGroup = new ButtonGroup();
+        for (ViewStyle.Theme theme : ViewStyle.Theme.values()) {
+            JRadioButtonMenuItem item = new JRadioButtonMenuItem(theme.toString(), theme == ViewStyle.getTheme());
+            item.setFont(menuFont);
+            item.addActionListener(event -> {
+                ViewStyle.setTheme(theme);
+                applyTheme();
+            });
+            themeGroup.add(item);
+            themeMenu.add(item);
+        }
+
+        menuBar = new JMenuBar();
+        menuBar.setBackground(ViewStyle.SURFACE);
+        menuBar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, ViewStyle.BORDER));
+        menuBar.add(gameMenu);
+        menuBar.add(lanMenu);
+        menuBar.add(timerMenu);
+        menuBar.add(themeMenu);
+        setJMenuBar(menuBar);
     }
 
     private RoundedPanel buildStatusCard() {
@@ -208,11 +261,23 @@ public final class ChessFrame extends JFrame {
         turnRow.add(sideDot);
         turnRow.add(status);
 
+        JPanel clockRow = new JPanel(new GridLayout(1, 2, 8, 0));
+        clockRow.setOpaque(false);
+        redClockLabel.setFont(ViewStyle.uiFont(Font.PLAIN, 12.5f));
+        blackClockLabel.setFont(ViewStyle.uiFont(Font.PLAIN, 12.5f));
+        clockRow.add(redClockLabel);
+        clockRow.add(blackClockLabel);
+
+        JPanel centerBox = new JPanel(new BorderLayout(0, 6));
+        centerBox.setOpaque(false);
+        centerBox.add(turnRow, BorderLayout.NORTH);
+        centerBox.add(clockRow, BorderLayout.SOUTH);
+
         lastMove.setFont(ViewStyle.uiFont(Font.PLAIN, 12.5f));
         lastMove.setForeground(ViewStyle.MUTED_TEXT);
 
         card.add(topRow, BorderLayout.NORTH);
-        card.add(turnRow, BorderLayout.CENTER);
+        card.add(centerBox, BorderLayout.CENTER);
         card.add(lastMove, BorderLayout.SOUTH);
         return card;
     }
@@ -221,10 +286,10 @@ public final class ChessFrame extends JFrame {
         RoundedPanel card = new RoundedPanel(new BorderLayout(0, 8), 12, false);
         card.setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 16));
 
-        JLabel title = new JLabel("着法记录");
-        title.setFont(ViewStyle.uiFont(Font.BOLD, 13f));
-        title.setForeground(ViewStyle.MUTED_TEXT);
-        card.add(title, BorderLayout.NORTH);
+        historyTitle = new JLabel("着法记录");
+        historyTitle.setFont(ViewStyle.uiFont(Font.BOLD, 13f));
+        historyTitle.setForeground(ViewStyle.MUTED_TEXT);
+        card.add(historyTitle, BorderLayout.NORTH);
 
         historyList.setFont(ViewStyle.uiFont(Font.PLAIN, 13f));
         historyList.setForeground(ViewStyle.TEXT);
@@ -234,10 +299,10 @@ public final class ChessFrame extends JFrame {
         historyList.setSelectionForeground(ViewStyle.TEXT);
         historyList.setFixedCellHeight(24);
 
-        JScrollPane scrollPane = new JScrollPane(historyList);
-        scrollPane.setBorder(BorderFactory.createEmptyBorder());
-        scrollPane.getViewport().setBackground(ViewStyle.SURFACE);
-        card.add(scrollPane, BorderLayout.CENTER);
+        historyScrollPane = new JScrollPane(historyList);
+        historyScrollPane.setBorder(BorderFactory.createEmptyBorder());
+        historyScrollPane.getViewport().setBackground(ViewStyle.SURFACE);
+        card.add(historyScrollPane, BorderLayout.CENTER);
         return card;
     }
 
@@ -253,6 +318,8 @@ public final class ChessFrame extends JFrame {
                 }
             } else {
                 board.reset();
+                boardPanel.clearAnimations();
+                gameClock.reset();
                 controller.refreshGame();
             }
         });
@@ -460,6 +527,8 @@ public final class ChessFrame extends JFrame {
                     localIsRed = isRed;
                     opponentName = opponent;
                     board.reset();
+                    boardPanel.clearAnimations();
+                    gameClock.reset();
                     boardPanel.setFlipped(!isRed);
                     controller.setNetworkMode(isRed, (fr, fc, tr, tc) -> {
                         if (lanSession != null) {
@@ -475,6 +544,10 @@ public final class ChessFrame extends JFrame {
             public void onMove(int fromRow, int fromCol, int toRow, int toCol) {
                 SwingUtilities.invokeLater(() -> {
                     if (lanConnected && board.tryMove(fromRow, fromCol, toRow, toCol)) {
+                        boardPanel.animateMove(board.getLastMove());
+                        if (!board.isGameOver() && board.isInCheck(board.isRedTurn())) {
+                            boardPanel.showCheckBanner();
+                        }
                         controller.refreshGame();
                     }
                 });
@@ -534,6 +607,8 @@ public final class ChessFrame extends JFrame {
                     lanSession.sendRestartResponse(accept);
                     if (accept) {
                         board.reset();
+                        boardPanel.clearAnimations();
+                        gameClock.reset();
                         controller.refreshGame();
                     }
                 });
@@ -547,6 +622,8 @@ public final class ChessFrame extends JFrame {
                     }
                     if (accepted) {
                         board.reset();
+                        boardPanel.clearAnimations();
+                        gameClock.reset();
                         controller.refreshGame();
                         JOptionPane.showMessageDialog(ChessFrame.this, "对手同意重开一局。");
                     } else {
@@ -573,6 +650,8 @@ public final class ChessFrame extends JFrame {
             current.close();
         }
         boardPanel.setFlipped(false);
+        boardPanel.clearAnimations();
+        gameClock.reset();
         controller.setNetworkMode(null, null);
         updateLanControls();
         refreshStatus();
@@ -651,6 +730,63 @@ public final class ChessFrame extends JFrame {
         if (!historyModel.isEmpty()) {
             historyList.ensureIndexIsVisible(historyModel.getSize() - 1);
         }
+
+        if (board.isGameOver()) {
+            gameClock.stop();
+        } else if (!gameClock.isUnlimited()) {
+            gameClock.switchTurn(red);
+        }
+        refreshClocks();
+    }
+
+    private void refreshClocks() {
+        boolean ongoing = !board.isGameOver() && !gameClock.isUnlimited();
+        boolean redTurn = board.isRedTurn();
+        redClockLabel.setText("红 " + gameClock.formatTime(true));
+        blackClockLabel.setText("黑 " + gameClock.formatTime(false));
+
+        redClockLabel.setFont(ViewStyle.uiFont(ongoing && redTurn ? Font.BOLD : Font.PLAIN, 12.5f));
+        blackClockLabel.setFont(ViewStyle.uiFont(ongoing && !redTurn ? Font.BOLD : Font.PLAIN, 12.5f));
+
+        redClockLabel.setForeground(gameClock.isLowTime(true) ? ViewStyle.RED_PIECE
+                : (ongoing && redTurn ? ViewStyle.TEXT : ViewStyle.MUTED_TEXT));
+        blackClockLabel.setForeground(gameClock.isLowTime(false) ? ViewStyle.RED_PIECE
+                : (ongoing && !redTurn ? ViewStyle.TEXT : ViewStyle.MUTED_TEXT));
+    }
+
+    private void handleClockTimeout(boolean timedOutRed) {
+        if (board.isGameOver()) {
+            return;
+        }
+        board.resign(timedOutRed);
+        controller.refreshGame();
+        JOptionPane.showMessageDialog(this, side(timedOutRed) + "超时判负！",
+                "对局结束", JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    private void applyTheme() {
+        contentPanel.setBackground(ViewStyle.BACKGROUND);
+        menuBar.setBackground(ViewStyle.SURFACE);
+        menuBar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, ViewStyle.BORDER));
+        gameMenu.setForeground(ViewStyle.TEXT);
+        lanMenu.setForeground(ViewStyle.TEXT);
+        timerMenu.setForeground(ViewStyle.TEXT);
+        themeMenu.setForeground(ViewStyle.TEXT);
+
+        lastMove.setForeground(ViewStyle.MUTED_TEXT);
+        historyTitle.setForeground(ViewStyle.MUTED_TEXT);
+        historyList.setForeground(ViewStyle.TEXT);
+        historyList.setBackground(ViewStyle.SURFACE);
+        historyList.setSelectionBackground(ViewStyle.ACCENT_SOFT);
+        historyList.setSelectionForeground(ViewStyle.TEXT);
+        historyScrollPane.getViewport().setBackground(ViewStyle.SURFACE);
+
+        difficultyBox.setBackground(ViewStyle.SURFACE);
+        difficultyBox.setForeground(ViewStyle.TEXT);
+
+        boardPanel.applyTheme();
+        refreshStatus();
+        repaint();
     }
 
     // ---------- 悔棋 ----------
@@ -668,6 +804,7 @@ public final class ChessFrame extends JFrame {
         if (aiEnabled && !board.isRedTurn() && !board.getHistory().isEmpty()) {
             board.undo();
         }
+        boardPanel.clearAnimations();
         controller.refreshGame();
     }
 
@@ -710,7 +847,12 @@ public final class ChessFrame extends JFrame {
                 loadMenuItem.setEnabled(!session.isGuest() && !lanConnected);
                 if (aiEnabled && !lanConnected && !board.isGameOver() && !board.isRedTurn()
                         && move != null) {
-                    board.tryMove(move[0], move[1], move[2], move[3]);
+                    if (board.tryMove(move[0], move[1], move[2], move[3])) {
+                        boardPanel.animateMove(board.getLastMove());
+                        if (!board.isGameOver() && board.isInCheck(board.isRedTurn())) {
+                            boardPanel.showCheckBanner();
+                        }
+                    }
                 }
                 controller.refreshGame();
             });
@@ -739,6 +881,10 @@ public final class ChessFrame extends JFrame {
                 text = new String(bytes, Charset.forName("GBK"));
             }
             ChessManual.ImportResult result = ChessManual.importTo(board, text);
+            if (result.isSuccess()) {
+                boardPanel.clearAnimations();
+                gameClock.reset();
+            }
             controller.refreshGame();
             JOptionPane.showMessageDialog(this, result.getMessage(),
                     result.isSuccess() ? "导入成功" : "导入失败",
