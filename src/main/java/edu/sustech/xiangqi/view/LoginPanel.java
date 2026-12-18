@@ -14,7 +14,6 @@ import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
@@ -139,13 +138,12 @@ public class LoginPanel extends JPanel {
                 if ("注册".equals(submitButton.getText())) {
                     accounts.register(name, secret);
                     switchButton.doClick(0);
-                    JOptionPane.showMessageDialog(this, "注册成功，请登录。");
+                    UiComponents.showMessage(this, "注册成功", "注册成功，请登录。");
                 } else {
                     callback.accept(accounts.login(name, secret));
                 }
             } catch (IOException | IllegalArgumentException error) {
-                JOptionPane.showMessageDialog(this, error.getMessage(), "账号",
-                        JOptionPane.ERROR_MESSAGE);
+                UiComponents.showError(this, "账号", error.getMessage());
             } finally {
                 Arrays.fill(secret, '\0');
                 password.setText("");

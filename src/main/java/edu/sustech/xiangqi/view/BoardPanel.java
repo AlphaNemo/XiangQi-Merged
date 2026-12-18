@@ -35,9 +35,9 @@ public final class BoardPanel extends JPanel {
     private static final int PIECE_RADIUS = 21;
     private static final int HIT_RADIUS = 23;
 
-    private static final int ANIM_TICK_MS = 16;
-    private static final long MOVE_ANIM_MS = 180L;
-    private static final long RIPPLE_ANIM_MS = 280L;
+    private static final int ANIM_TICK_MS = 8;
+    private static final long MOVE_ANIM_MS = 240L;
+    private static final long RIPPLE_ANIM_MS = 320L;
     private static final long CHECK_BANNER_MS = 900L;
 
     private static final int[][] CANNON_MARKS = {
@@ -60,7 +60,7 @@ public final class BoardPanel extends JPanel {
     private int animToRow = -1;
     private int animToCol = -1;
     private boolean animCapture;
-    private long animMoveStartMs;
+    private long animMoveStartNs;
     private long checkBannerStartMs;
 
     /**
@@ -111,7 +111,7 @@ public final class BoardPanel extends JPanel {
         animToRow = move.getToRow();
         animToCol = move.getToCol();
         animCapture = move.getCapturedPiece() != null;
-        animMoveStartMs = System.currentTimeMillis();
+        animMoveStartNs = System.nanoTime();
         if (!animTimer.isRunning()) {
             animTimer.start();
         }
@@ -131,16 +131,17 @@ public final class BoardPanel extends JPanel {
     public void clearAnimations() {
         animPiece = null;
         animCapture = false;
-        animMoveStartMs = 0L;
+        animMoveStartNs = 0L;
         checkBannerStartMs = 0L;
         animTimer.stop();
         repaint();
     }
 
     private void onAnimTick() {
-        long now = System.currentTimeMillis();
-        boolean moveActive = animPiece != null && (now - animMoveStartMs) < Math.max(MOVE_ANIM_MS, RIPPLE_ANIM_MS);
-        boolean bannerActive = checkBannerStartMs > 0 && (now - checkBannerStartMs) < CHECK_BANNER_MS;
+        long nowMs = System.currentTimeMillis();
+        long moveElapsedMs = animMoveStartNs > 0L ? (System.nanoTime() - animMoveStartNs) / 1_000_000L : Long.MAX_VALUE;
+        boolean moveActive = animPiece != null && moveElapsedMs < Math.max(MOVE_ANIM_MS, RIPPLE_ANIM_MS);
+        boolean bannerActive = checkBannerStartMs > 0 && (nowMs - checkBannerStartMs) < CHECK_BANNER_MS;
         if (!moveActive) {
             animPiece = null;
             animCapture = false;
@@ -152,6 +153,7 @@ public final class BoardPanel extends JPanel {
             animTimer.stop();
         }
         repaint();
+        java.awt.Toolkit.getDefaultToolkit().sync();
     }
 
     /**
@@ -218,7 +220,9 @@ public final class BoardPanel extends JPanel {
 
         drawLegalMoveHints(g);
         long now = System.currentTimeMillis();
-        boolean sliding = animPiece != null && (now - animMoveStartMs) < MOVE_ANIM_MS;
+        long nowNs = System.nanoTime();
+        long moveElapsedMs = animMoveStartNs > 0L ? (nowNs - animMoveStartNs) / 1_000_000L : Long.MAX_VALUE;
+        boolean sliding = animPiece != null && moveElapsedMs < MOVE_ANIM_MS;
         drawPieces(g, sliding);
         if (animPiece != null) {
             drawMoveAnimations(g, now, sliding);
@@ -404,9 +408,9 @@ public final class BoardPanel extends JPanel {
     }
 
     private void drawMoveAnimations(Graphics2D g, long now, boolean sliding) {
-        long elapsed = Math.max(0L, now - animMoveStartMs);
-        if (animCapture && elapsed < RIPPLE_ANIM_MS) {
-            float p = elapsed / (float) RIPPLE_ANIM_MS;
+        double elapsedMs = animMoveStartNs > 0L ? Math.max(0.0, (System.nanoTime() - animMoveStartNs) / 1_000_000.0) : Double.MAX_VALUE;
+        if (animCapture && elapsedMs < RIPPLE_ANIM_MS) {
+            float p = (float) (elapsedMs / RIPPLE_ANIM_MS);
             int tx = screenX(animToCol);
             int ty = screenY(animToRow);
             int r = Math.round(PIECE_RADIUS + 18 * p);
@@ -418,15 +422,21 @@ public final class BoardPanel extends JPanel {
         }
 
         if (sliding) {
-            double t = Math.min(1.0, elapsed / (double) MOVE_ANIM_MS);
-            double ease = 1.0 - Math.pow(1.0 - t, 3.0);
-            int fx = screenX(animFromCol);
-            int fy = screenY(animFromRow);
-            int tx = screenX(animToCol);
-            int ty = screenY(animToRow);
-            int cx = (int) Math.round(fx + (tx - fx) * ease);
-            int cy = (int) Math.round(fy + (ty - fy) * ease);
-            drawSinglePiece(g, animPiece, cx, cy, false, ViewStyle.serifFont(Font.BOLD, 26f));
+            double t = Math.min(1.0, elapsedMs / (double) MOVE_ANIM_MS);
+            double ease = 1.0 - Math.pow(1.0 - t, 3.5);
+            double fx = screenX(animFromCol);
+            double fy = screenY(animFromRow);
+            double tx = screenX(animToCol);
+            double ty = screenY(animToRow);
+            double cx = fx + (tx - fx) * ease;
+            double cy = fy + (ty - fy) * ease;
+            double liftScale = 1.0 + 0.06 * Math.sin(t * Math.PI);
+
+            java.awt.geom.AffineTransform oldTx = g.getTransform();
+            g.translate(cx, cy);
+            g.scale(liftScale, liftScale);
+            drawSinglePiece(g, animPiece, 0, 0, false, ViewStyle.serifFont(Font.BOLD, 26f));
+            g.setTransform(oldTx);
         }
     }
 

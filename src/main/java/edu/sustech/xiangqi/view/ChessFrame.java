@@ -29,7 +29,6 @@ import javax.swing.JList;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JRadioButtonMenuItem;
 import javax.swing.JScrollPane;
@@ -178,7 +177,7 @@ public final class ChessFrame extends JFrame {
         save.addActionListener(event -> {
             try {
                 saves.save(session, board);
-                JOptionPane.showMessageDialog(this, "棋局已保存。");
+                UiComponents.showMessage(this, "保存成功", "棋局已保存。");
             } catch (IOException e) {
                 showError(e);
             }
@@ -275,9 +274,7 @@ public final class ChessFrame extends JFrame {
         String message = (lanConnected && lanSession != null)
                 ? "当前处于局域网联机中，退出登录将断开联机并返回登录界面，确定要退出吗？"
                 : "确定要退出当前账号并返回登录界面吗？";
-        int choice = JOptionPane.showConfirmDialog(this, message, "退出登录",
-                JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
-        if (choice != JOptionPane.YES_OPTION) {
+        if (!UiComponents.showConfirm(this, "退出登录", message)) {
             return;
         }
         closePendingDialog();
@@ -464,7 +461,7 @@ public final class ChessFrame extends JFrame {
             return;
         }
         if (aiEnabled || aiThinking) {
-            JOptionPane.showMessageDialog(this, "请先关闭人机对战再进行联机。");
+            UiComponents.showMessage(this, "提示", "请先关闭人机对战再进行联机。");
             return;
         }
         javax.swing.JTextField portField = new javax.swing.JTextField(String.valueOf(LanSession.DEFAULT_PORT), 10);
@@ -475,14 +472,13 @@ public final class ChessFrame extends JFrame {
         panel.add(new JLabel("我方执子："));
         panel.add(sideBox);
 
-        if (JOptionPane.showConfirmDialog(this, panel, "创建局域网房间",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
+        if (!UiComponents.showCustomConfirm(this, "创建局域网房间", panel, "创建", "取消")) {
             return;
         }
 
         int port = parsePort(portField.getText());
         if (port < 0) {
-            JOptionPane.showMessageDialog(this, "端口号必须是 1024~65535 之间的整数。", "创建房间失败", JOptionPane.ERROR_MESSAGE);
+            UiComponents.showError(this, "创建房间失败", "端口号必须是 1024~65535 之间的整数。");
             return;
         }
 
@@ -495,8 +491,7 @@ public final class ChessFrame extends JFrame {
                     "<html>房间已创建（我方：" + side(hostIsRed) + "）<br/>本机 IP：" + ipText
                             + "<br/>端口：" + port + "<br/>等待对手连接中...</html>");
         } catch (IOException ex) {
-            JOptionPane.showMessageDialog(this, "无法监听端口 " + port + "：" + ex.getMessage(),
-                    "创建房间失败", JOptionPane.ERROR_MESSAGE);
+            UiComponents.showError(this, "创建房间失败", "无法监听端口 " + port + "：" + ex.getMessage());
         }
     }
 
@@ -505,7 +500,7 @@ public final class ChessFrame extends JFrame {
             return;
         }
         if (aiEnabled || aiThinking) {
-            JOptionPane.showMessageDialog(this, "请先关闭人机对战再进行联机。");
+            UiComponents.showMessage(this, "提示", "请先关闭人机对战再进行联机。");
             return;
         }
         javax.swing.JTextField hostField = new javax.swing.JTextField("127.0.0.1", 14);
@@ -516,19 +511,18 @@ public final class ChessFrame extends JFrame {
         panel.add(new JLabel("端口："));
         panel.add(portField);
 
-        if (JOptionPane.showConfirmDialog(this, panel, "加入局域网房间",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
+        if (!UiComponents.showCustomConfirm(this, "加入局域网房间", panel, "加入", "取消")) {
             return;
         }
 
         String host = hostField.getText().trim();
         if (host.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "请输入房主 IP 地址。", "加入房间失败", JOptionPane.ERROR_MESSAGE);
+            UiComponents.showError(this, "加入房间失败", "请输入房主 IP 地址。");
             return;
         }
         int port = parsePort(portField.getText());
         if (port < 0) {
-            JOptionPane.showMessageDialog(this, "端口号必须是 1024~65535 之间的整数。", "加入房间失败", JOptionPane.ERROR_MESSAGE);
+            UiComponents.showError(this, "加入房间失败", "端口号必须是 1024~65535 之间的整数。");
             return;
         }
 
@@ -623,7 +617,7 @@ public final class ChessFrame extends JFrame {
                     if (lanConnected) {
                         board.resign(!localIsRed);
                         controller.refreshGame();
-                        JOptionPane.showMessageDialog(ChessFrame.this, "对手 " + opponentName + " 已认输。");
+                        UiComponents.showMessage(ChessFrame.this, "对局结束", "对手 " + opponentName + " 已认输。");
                     }
                 });
             }
@@ -654,9 +648,9 @@ public final class ChessFrame extends JFrame {
                         board.requestDraw(true);
                         board.requestDraw(false);
                         controller.refreshGame();
-                        JOptionPane.showMessageDialog(ChessFrame.this, "对手同意和棋。");
+                        UiComponents.showMessage(ChessFrame.this, "和棋", "对手同意和棋。");
                     } else {
-                        JOptionPane.showMessageDialog(ChessFrame.this, "对手拒绝了你的提和请求。");
+                        UiComponents.showMessage(ChessFrame.this, "提和结果", "对手拒绝了你的提和请求。");
                     }
                 });
             }
@@ -689,9 +683,9 @@ public final class ChessFrame extends JFrame {
                         boardPanel.clearAnimations();
                         gameClock.reset();
                         controller.refreshGame();
-                        JOptionPane.showMessageDialog(ChessFrame.this, "对手同意重开一局。");
+                        UiComponents.showMessage(ChessFrame.this, "重开结果", "对手同意重开一局。");
                     } else {
-                        JOptionPane.showMessageDialog(ChessFrame.this, "对手拒绝了重开请求。");
+                        UiComponents.showMessage(ChessFrame.this, "重开结果", "对手拒绝了重开请求。");
                     }
                 });
             }
@@ -720,8 +714,7 @@ public final class ChessFrame extends JFrame {
         updateLanControls();
         refreshStatus();
         if (!initiatedByLocal && reason != null && !reason.isBlank()) {
-            JOptionPane.showMessageDialog(this, reason + (wasConnected ? "，已切换回单机模式。" : ""),
-                    "联机提示", JOptionPane.INFORMATION_MESSAGE);
+            UiComponents.showMessage(this, "联机提示", reason + (wasConnected ? "，已切换回单机模式。" : ""));
         }
     }
 
@@ -828,8 +821,7 @@ public final class ChessFrame extends JFrame {
         }
         board.resign(timedOutRed);
         controller.refreshGame();
-        JOptionPane.showMessageDialog(this, side(timedOutRed) + "超时判负！",
-                "对局结束", JOptionPane.INFORMATION_MESSAGE);
+        UiComponents.showMessage(this, "对局结束", side(timedOutRed) + "超时判负！");
     }
 
     private void applyTheme() {
@@ -886,7 +878,7 @@ public final class ChessFrame extends JFrame {
     /** 撤销最后一步；人机模式下再撤电脑那步，回到玩家（红方）走棋。 */
     private void undoMove() {
         if (lanConnected || lanSession != null) {
-            JOptionPane.showMessageDialog(this, "联机对弈中不能悔棋。");
+            UiComponents.showMessage(this, "提示", "联机对弈中不能悔棋。");
             return;
         }
         if (aiThinking || board.getHistory().isEmpty()) {
@@ -904,7 +896,7 @@ public final class ChessFrame extends JFrame {
 
     private void toggleAi() {
         if (lanConnected || lanSession != null) {
-            JOptionPane.showMessageDialog(this, "联机中不能开启人机对战。");
+            UiComponents.showMessage(this, "提示", "联机中不能开启人机对战。");
             return;
         }
         aiEnabled = !aiEnabled;
@@ -956,8 +948,7 @@ public final class ChessFrame extends JFrame {
     }
 
     private boolean confirm(String message) {
-        return JOptionPane.showConfirmDialog(this, message, "确认", JOptionPane.YES_NO_OPTION)
-                == JOptionPane.YES_OPTION;
+        return UiComponents.showConfirm(this, "确认", message);
     }
 
     private void importManual() {
@@ -978,21 +969,21 @@ public final class ChessFrame extends JFrame {
                 gameClock.reset();
             }
             controller.refreshGame();
-            JOptionPane.showMessageDialog(this, result.getMessage(),
-                    result.isSuccess() ? "导入成功" : "导入失败",
-                    result.isSuccess() ? JOptionPane.INFORMATION_MESSAGE
-                            : JOptionPane.ERROR_MESSAGE);
+            if (result.isSuccess()) {
+                UiComponents.showMessage(this, "导入成功", result.getMessage());
+            } else {
+                UiComponents.showError(this, "导入失败", result.getMessage());
+            }
             if (result.isSuccess()) {
                 maybeAiMove();
             }
         } catch (Exception ex) {
-            JOptionPane.showMessageDialog(this, "读取棋谱失败：" + ex.getMessage(),
-                    "导入失败", JOptionPane.ERROR_MESSAGE);
+            UiComponents.showError(this, "导入失败", "读取棋谱失败：" + ex.getMessage());
         }
     }
 
     private void showError(IOException error) {
-        JOptionPane.showMessageDialog(this, error.getMessage(), "存读档", JOptionPane.ERROR_MESSAGE);
+        UiComponents.showError(this, "存读档", error.getMessage());
     }
 
     /** 左侧状态指示小圆点（红方朱砂红 / 黑方玄墨 / 和棋淡墨）。 */

@@ -272,4 +272,112 @@ final class UiComponents {
             super.paintComponent(graphics);
         }
     }
+
+    static void showMessage(java.awt.Component parent, String title, String message) {
+        showDialog(parent, title, createMessageBody(message), "确定", null, FlatButton.Variant.PRIMARY);
+    }
+
+    static void showError(java.awt.Component parent, String title, String message) {
+        showDialog(parent, title, createMessageBody(message), "确定", null, FlatButton.Variant.DANGER);
+    }
+
+    static boolean showConfirm(java.awt.Component parent, String title, String message) {
+        return showDialog(parent, title, createMessageBody(message), "确定", "取消", FlatButton.Variant.PRIMARY);
+    }
+
+    static boolean showCustomConfirm(java.awt.Component parent, String title, javax.swing.JComponent content,
+                                     String okText, String cancelText) {
+        return showDialog(parent, title, content, okText, cancelText, FlatButton.Variant.PRIMARY);
+    }
+
+    private static javax.swing.JComponent createMessageBody(String message) {
+        javax.swing.JTextArea area = new javax.swing.JTextArea(message);
+        area.setEditable(false);
+        area.setFocusable(false);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setOpaque(false);
+        area.setFont(ViewStyle.uiFont(Font.PLAIN, 14f));
+        area.setForeground(ViewStyle.TEXT);
+        area.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
+        area.setColumns(26);
+        return area;
+    }
+
+    private static boolean showDialog(java.awt.Component parent, String title, javax.swing.JComponent body,
+                                      String okText, String cancelText, FlatButton.Variant okVariant) {
+        java.awt.Window owner = parent == null ? null : javax.swing.SwingUtilities.getWindowAncestor(parent);
+        if (owner == null && parent instanceof java.awt.Window w) {
+            owner = w;
+        }
+        javax.swing.JDialog dialog = new javax.swing.JDialog(owner, title, java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+        dialog.setUndecorated(true);
+        dialog.setBackground(new Color(0, 0, 0, 0));
+
+        final boolean[] confirmed = {false};
+
+        RoundedPanel card = new RoundedPanel(new java.awt.BorderLayout(0, 14), 14, true);
+        card.setBorder(BorderFactory.createEmptyBorder(18, 22, 18, 22));
+
+        JLabel titleLabel = new JLabel(title == null || title.isBlank() ? "提示" : title);
+        titleLabel.setFont(ViewStyle.uiFont(Font.BOLD, 16f));
+        titleLabel.setForeground(okVariant == FlatButton.Variant.DANGER ? ViewStyle.RED_PIECE : ViewStyle.TEXT);
+        titleLabel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, ViewStyle.BORDER),
+                BorderFactory.createEmptyBorder(0, 0, 10, 0)));
+
+        final java.awt.Point[] dragOffset = {null};
+        titleLabel.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mousePressed(java.awt.event.MouseEvent e) {
+                dragOffset[0] = e.getPoint();
+            }
+        });
+        titleLabel.addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
+            @Override
+            public void mouseDragged(java.awt.event.MouseEvent e) {
+                if (dragOffset[0] != null) {
+                    java.awt.Point loc = dialog.getLocation();
+                    dialog.setLocation(loc.x + e.getX() - dragOffset[0].x, loc.y + e.getY() - dragOffset[0].y);
+                }
+            }
+        });
+
+        JPanel btnRow = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 8, 0));
+        btnRow.setOpaque(false);
+        if (cancelText != null) {
+            FlatButton cancelBtn = new FlatButton(cancelText, FlatButton.Variant.SECONDARY);
+            cancelBtn.addActionListener(e -> {
+                confirmed[0] = false;
+                dialog.dispose();
+            });
+            btnRow.add(cancelBtn);
+        }
+        FlatButton okBtn = new FlatButton(okText, okVariant);
+        okBtn.addActionListener(e -> {
+            confirmed[0] = true;
+            dialog.dispose();
+        });
+        btnRow.add(okBtn);
+
+        card.add(titleLabel, java.awt.BorderLayout.NORTH);
+        card.add(body, java.awt.BorderLayout.CENTER);
+        card.add(btnRow, java.awt.BorderLayout.SOUTH);
+
+        JPanel wrapper = new JPanel(new java.awt.BorderLayout());
+        wrapper.setOpaque(false);
+        wrapper.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+        wrapper.add(card, java.awt.BorderLayout.CENTER);
+
+        dialog.setContentPane(wrapper);
+        dialog.getRootPane().setDefaultButton(okBtn);
+        dialog.getRootPane().registerKeyboardAction(
+                e -> dialog.dispose(),
+                javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
+                javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+        dialog.pack();
+        dialog.setLocationRelativeTo(owner);
+        dialog.setVisible(true);
+        return confirmed[0];
+    }
 }
