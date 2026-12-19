@@ -53,15 +53,15 @@
 
 ## 行棋音效
 
-菜单栏新增「音效 → 行棋音效」开关（默认开启），落子、吃子、将军分别播放不同提示音，三类按「吃子 > 将军 > 落子」优先级择一播放：
+菜单栏新增「音效 → 行棋音效」开关（默认开启），落子、吃子、将军分别播放不同提示音，三类按「吃子 > 将军 > 落子」优先级择一播放。音色对齐网上象棋游戏的主流做法（lichess 默认 104ms 干燥木质拍击、天天象棋的单次棋子触盘撞击声、象棋巫师/chess.com 的 MOVE / CAPTURE / CHECK 分离音效）：温暖的中低频木质体、极短促、无混响尾音、无音乐性泛音。
 
 | 情况 | 音色 | 时长 |
 | --- | --- | --- |
-| 普通落子 | 木质敲击（520Hz 正弦 + 短促噪声，快速衰减） | 110ms |
-| 吃子 | 更沉的双段敲击（340Hz，45ms 后补一记） | 170ms |
-| 将军 | 清亮双音（880Hz + 1320Hz） | 280ms |
+| 普通落子 | 单记 dry wooden tap（235Hz 非谐波共鸣 + 接触瞬态，16ms 后极轻回弹） | 120ms |
+| 吃子 | 更沉的首击（190Hz）+ 58ms 后较轻的第二记，形成「啪—嗒」连击 | 220ms |
+| 将军 | 落子声 + 短促提示铃（1180Hz，对应 chess.com 的 move-check） | 200ms |
 
-音效由 `view/SoundPlayer.java` 用 `javax.sound.sampled` 现场合成 16 位单声道 PCM，经 `SourceDataLine` 在后台守护线程 `xiangqi-sound` 播放，**不需要任何外部音频文件**，也不会阻塞 Swing 事件派发线程；无音频设备时静默降级，不影响对局。固定随机种子保证每次音色一致。
+音效由 `view/SoundPlayer.java` 用 `javax.sound.sampled` 现场合成 16 位单声道 PCM：木质体为正弦叠加非谐波泛音，接触瞬态由固定种子的带通噪声提供，整体快速指数衰减；经 `SourceDataLine` 在后台守护线程 `xiangqi-sound` 播放，**不需要任何外部音频文件**，也不会阻塞 Swing 事件派发线程；无音频设备时静默降级，不影响对局。
 
 走棋落定的各处统一调用 `SoundPlayer.playMove(MoveRecord, boolean inCheck)`：本地走棋（`controller/ChessController.java`）、联机对手来棋、人机应手与复盘前进（`view/ChessFrame.java`）；复盘后退、悔棋、导入棋谱不发声。
 
