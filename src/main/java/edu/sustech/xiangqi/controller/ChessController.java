@@ -3,6 +3,7 @@ package edu.sustech.xiangqi.controller;
 import edu.sustech.xiangqi.model.Board;
 import edu.sustech.xiangqi.model.Piece;
 import edu.sustech.xiangqi.view.BoardPanel;
+import edu.sustech.xiangqi.view.SoundPlayer;
 
 import javax.swing.SwingUtilities;
 import java.awt.Point;
@@ -121,7 +122,9 @@ public class ChessController extends MouseAdapter {
         int fromCol = selectedCol;
         if (board.tryMove(fromRow, fromCol, row, col)) {
             boardPanel.animateMove(board.getLastMove());
-            if (!board.isGameOver() && board.isInCheck(board.isRedTurn())) {
+            boolean inCheck = !board.isGameOver() && board.isInCheck(board.isRedTurn());
+            SoundPlayer.playMove(board.getLastMove(), inCheck);
+            if (inCheck) {
                 boardPanel.showCheckBanner();
             }
             refreshGame();

@@ -19,6 +19,7 @@ import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.ButtonGroup;
 import javax.swing.DefaultListModel;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
@@ -83,6 +84,7 @@ public final class ChessFrame extends JFrame {
     private JMenu lanMenu;
     private JMenu timerMenu;
     private JMenu themeMenu;
+    private JMenu soundMenu;
     private JMenu accountMenu;
     private JLabel historyTitle;
     private JScrollPane historyScrollPane;
@@ -94,6 +96,9 @@ public final class ChessFrame extends JFrame {
     private final FlatButton aiButton = new FlatButton("人机：关", Variant.SECONDARY);
     private final JComboBox<AiPlayer.Difficulty> difficultyBox =
             new JComboBox<>(AiPlayer.Difficulty.values());
+
+    private final JCheckBoxMenuItem soundItem =
+            new JCheckBoxMenuItem("行棋音效", SoundPlayer.isEnabled());
 
     private final JMenuItem loadMenuItem = new JMenuItem("读取存档");
     private final JMenuItem hostMenuItem = new JMenuItem("创建局域网房间");
@@ -268,6 +273,13 @@ public final class ChessFrame extends JFrame {
             themeMenu.add(item);
         }
 
+        soundMenu = new JMenu("音效");
+        soundMenu.setFont(menuFont);
+        soundMenu.setForeground(ViewStyle.TEXT);
+        soundItem.setFont(menuFont);
+        soundItem.addActionListener(event -> SoundPlayer.setEnabled(soundItem.isSelected()));
+        soundMenu.add(soundItem);
+
         accountMenu = new JMenu("账号");
         accountMenu.setFont(menuFont);
         accountMenu.setForeground(ViewStyle.TEXT);
@@ -288,6 +300,7 @@ public final class ChessFrame extends JFrame {
         menuBar.add(lanMenu);
         menuBar.add(timerMenu);
         menuBar.add(themeMenu);
+        menuBar.add(soundMenu);
         menuBar.add(accountMenu);
         setJMenuBar(menuBar);
     }
@@ -668,7 +681,9 @@ public final class ChessFrame extends JFrame {
                     if (lanConnected && board.tryMove(fromRow, fromCol, toRow, toCol)) {
                         exitReplay();
                         boardPanel.animateMove(board.getLastMove());
-                        if (!board.isGameOver() && board.isInCheck(board.isRedTurn())) {
+                        boolean inCheck = !board.isGameOver() && board.isInCheck(board.isRedTurn());
+                        SoundPlayer.playMove(board.getLastMove(), inCheck);
+                        if (inCheck) {
                             boardPanel.showCheckBanner();
                         }
                         controller.refreshGame();
@@ -958,6 +973,7 @@ public final class ChessFrame extends JFrame {
         lanMenu.setForeground(ViewStyle.TEXT);
         timerMenu.setForeground(ViewStyle.TEXT);
         themeMenu.setForeground(ViewStyle.TEXT);
+        soundMenu.setForeground(ViewStyle.TEXT);
         accountMenu.setForeground(ViewStyle.TEXT);
 
         lastMove.setForeground(ViewStyle.MUTED_TEXT);
@@ -1134,8 +1150,10 @@ public final class ChessFrame extends JFrame {
         if (clamped == history.size()) {
             exitReplay();
             if (clamped == prevStep + 1 && !history.isEmpty()) {
+                boolean inCheck = !board.isGameOver() && board.isInCheck(board.isRedTurn());
                 boardPanel.animateMove(history.get(clamped - 1));
-                if (!board.isGameOver() && board.isInCheck(board.isRedTurn())) {
+                SoundPlayer.playMove(history.get(clamped - 1), inCheck);
+                if (inCheck) {
                     boardPanel.showCheckBanner();
                 }
             }
@@ -1151,8 +1169,10 @@ public final class ChessFrame extends JFrame {
         controller.setReplayMode(true);
         boardPanel.setDisplayBoard(replayBoard);
         if (clamped == prevStep + 1 && clamped > 0) {
+            boolean inCheck = !replayBoard.isGameOver() && replayBoard.isInCheck(replayBoard.isRedTurn());
             boardPanel.animateMove(history.get(clamped - 1));
-            if (!replayBoard.isGameOver() && replayBoard.isInCheck(replayBoard.isRedTurn())) {
+            SoundPlayer.playMove(history.get(clamped - 1), inCheck);
+            if (inCheck) {
                 boardPanel.showCheckBanner();
             }
         } else if (clamped == prevStep - 1 && prevStep > 0) {
@@ -1301,7 +1321,9 @@ public final class ChessFrame extends JFrame {
                         && move != null) {
                     if (board.tryMove(move[0], move[1], move[2], move[3])) {
                         boardPanel.animateMove(board.getLastMove());
-                        if (!board.isGameOver() && board.isInCheck(board.isRedTurn())) {
+                        boolean inCheck = !board.isGameOver() && board.isInCheck(board.isRedTurn());
+                        SoundPlayer.playMove(board.getLastMove(), inCheck);
+                        if (inCheck) {
                             boardPanel.showCheckBanner();
                         }
                     }
