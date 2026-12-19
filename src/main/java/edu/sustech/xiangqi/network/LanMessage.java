@@ -15,6 +15,10 @@ public final class LanMessage {
         RESTART_REQ,
         RESTART_OK,
         RESTART_NO,
+        UNDO_REQ,
+        UNDO_OK,
+        UNDO_NO,
+        CHAT,
         BYE
     }
 
@@ -67,6 +71,11 @@ public final class LanMessage {
         return type.name();
     }
 
+    public static String formatChat(String text) {
+        String safe = text == null ? "" : text.replace('\r', ' ').replace('\n', ' ').trim();
+        return "CHAT " + safe;
+    }
+
     public static LanMessage parse(String rawLine) {
         if (rawLine == null) {
             return null;
@@ -110,7 +119,16 @@ public final class LanMessage {
                     yield null;
                 }
             }
-            case RESIGN, DRAW_OFFER, DRAW_ACCEPT, DRAW_REJECT, RESTART_REQ, RESTART_OK, RESTART_NO, BYE ->
+            case CHAT -> {
+                int space = line.indexOf(' ');
+                if (space < 0 || space + 1 >= line.length()) {
+                    yield null;
+                }
+                String content = line.substring(space + 1).trim();
+                yield content.isEmpty() ? null : new LanMessage(type, content, false, 0, 0, 0, 0);
+            }
+            case RESIGN, DRAW_OFFER, DRAW_ACCEPT, DRAW_REJECT, RESTART_REQ, RESTART_OK, RESTART_NO,
+                 UNDO_REQ, UNDO_OK, UNDO_NO, BYE ->
                     new LanMessage(type, "", false, 0, 0, 0, 0);
         };
     }

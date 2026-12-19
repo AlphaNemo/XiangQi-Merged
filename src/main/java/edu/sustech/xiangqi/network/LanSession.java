@@ -178,6 +178,10 @@ public final class LanSession {
                     case RESTART_REQ -> listener.onRestartRequest();
                     case RESTART_OK -> listener.onRestartResponse(true);
                     case RESTART_NO -> listener.onRestartResponse(false);
+                    case UNDO_REQ -> listener.onUndoRequest();
+                    case UNDO_OK -> listener.onUndoResponse(true);
+                    case UNDO_NO -> listener.onUndoResponse(false);
+                    case CHAT -> listener.onChatMessage(msg.getText());
                     case BYE -> {
                         disconnect("对方已退出联机");
                         return;
@@ -223,6 +227,21 @@ public final class LanSession {
 
     public void sendRestartResponse(boolean accepted) {
         sendLine(LanMessage.formatSimple(accepted ? LanMessage.Type.RESTART_OK : LanMessage.Type.RESTART_NO));
+    }
+
+    public void sendUndoRequest() {
+        sendLine(LanMessage.formatSimple(LanMessage.Type.UNDO_REQ));
+    }
+
+    public void sendUndoResponse(boolean accepted) {
+        sendLine(LanMessage.formatSimple(accepted ? LanMessage.Type.UNDO_OK : LanMessage.Type.UNDO_NO));
+    }
+
+    public void sendChat(String text) {
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        sendLine(LanMessage.formatChat(text));
     }
 
     private synchronized void sendLine(String line) {

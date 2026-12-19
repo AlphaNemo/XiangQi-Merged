@@ -38,7 +38,7 @@ public final class BoardPanel extends JPanel {
     private static final int ANIM_TICK_MS = 8;
     private static final long MOVE_ANIM_MS = 240L;
     private static final long RIPPLE_ANIM_MS = 320L;
-    private static final long CHECK_BANNER_MS = 900L;
+    private static final long CHECK_BANNER_MS = 1200L;
 
     private static final int[][] CANNON_MARKS = {
             {2, 1}, {2, 7}, {7, 1}, {7, 7}
@@ -49,6 +49,7 @@ public final class BoardPanel extends JPanel {
     };
 
     private final Board board;
+    private Board displayBoard;
     private final Timer animTimer;
     private int highlightedRow = -1;
     private int highlightedCol = -1;
@@ -92,6 +93,24 @@ public final class BoardPanel extends JPanel {
         repaint();
     }
 
+    /** 设置临时复盘棋盘；传 null 恢复显示实时对局棋盘。 */
+    public void setDisplayBoard(Board replayBoard) {
+        this.displayBoard = replayBoard;
+        if (replayBoard != null) {
+            highlightedRow = -1;
+            highlightedCol = -1;
+        }
+        animPiece = null;
+        animCapture = false;
+        animMoveStartNs = 0L;
+        animTimer.stop();
+        repaint();
+    }
+
+    private Board activeBoard() {
+        return displayBoard != null ? displayBoard : board;
+    }
+
     /** 启动一次落子滑行与（如有）吃子涟漪动画。 */
     public void animateMove(MoveRecord move) {
         if (move == null) {
@@ -100,17 +119,38 @@ public final class BoardPanel extends JPanel {
         }
         Piece moved = move.getMovedPiece();
         if (moved == null) {
-            moved = board.getPieceAt(move.getToRow(), move.getToCol());
+            moved = activeBoard().getPieceAt(move.getToRow(), move.getToCol());
         }
         if (moved == null) {
             return;
         }
+        startSlide(moved, move.getFromRow(), move.getFromCol(), move.getToRow(), move.getToCol(),
+                move.getCapturedPiece() != null);
+    }
+
+    /** 启动一次反向滑行动画（用于复盘后退一步）。 */
+    public void animateMoveReverse(MoveRecord move) {
+        if (move == null) {
+            clearAnimations();
+            return;
+        }
+        Piece moved = move.getMovedPiece();
+        if (moved == null) {
+            moved = activeBoard().getPieceAt(move.getFromRow(), move.getFromCol());
+        }
+        if (moved == null) {
+            return;
+        }
+        startSlide(moved, move.getToRow(), move.getToCol(), move.getFromRow(), move.getFromCol(), false);
+    }
+
+    private void startSlide(Piece moved, int fromRow, int fromCol, int toRow, int toCol, boolean capture) {
         animPiece = moved;
-        animFromRow = move.getFromRow();
-        animFromCol = move.getFromCol();
-        animToRow = move.getToRow();
-        animToCol = move.getToCol();
-        animCapture = move.getCapturedPiece() != null;
+        animFromRow = fromRow;
+        animFromCol = fromCol;
+        animToRow = toRow;
+        animToCol = toCol;
+        animCapture = capture;
         animMoveStartNs = System.nanoTime();
         if (!animTimer.isRunning()) {
             animTimer.start();
@@ -212,13 +252,16 @@ public final class BoardPanel extends JPanel {
 
         drawBoard(g);
 
-        MoveRecord last = board.getLastMove();
+        Board active = activeBoard();
+        MoveRecord last = active.getLastMove();
         if (last != null) {
             drawLastMoveBrackets(g, last.getFromRow(), last.getFromCol());
             drawLastMoveBrackets(g, last.getToRow(), last.getToCol());
         }
 
-        drawLegalMoveHints(g);
+        if (displayBoard == null) {
+            drawLegalMoveHints(g);
+        }
         long now = System.currentTimeMillis();
         long nowNs = System.nanoTime();
         long moveElapsedMs = animMoveStartNs > 0L ? (nowNs - animMoveStartNs) / 1_000_000L : Long.MAX_VALUE;
@@ -352,13 +395,14 @@ public final class BoardPanel extends JPanel {
     }
 
     private void drawPieces(Graphics2D g, boolean sliding) {
+        Board active = activeBoard();
         Font pieceFont = ViewStyle.serifFont(Font.BOLD, 26f);
         for (int row = 0; row < Board.ROWS; row++) {
             for (int col = 0; col < Board.COLS; col++) {
                 if (sliding && row == animToRow && col == animToCol) {
                     continue;
                 }
-                Piece piece = board.getPieceAt(row, col);
+                Piece piece = active.getPieceAt(row, col);
                 if (piece == null) {
                     continue;
                 }
@@ -467,8 +511,8 @@ public final class BoardPanel extends JPanel {
         g.setStroke(new BasicStroke(2.6f));
         g.drawRoundRect(x, y, w, h, 14, 14);
 
-        g.setFont(ViewStyle.calligraphyFont(Font.BOLD, 30f));
-        drawCenteredText(g, "將 軍", cx, cy);
+        g.setFont(ViewStyle.serifFont(Font.BOLD, 30f));
+        drawCenteredText(g, "将 军", cx, cy);
         g.setComposite(oldComposite);
     }
 

@@ -18,5 +18,11 @@ public interface LanListener {
 
     void onRestartResponse(boolean accepted);
 
+    default void onUndoRequest() {}
+
+    default void onUndoResponse(boolean accepted) {}
+
+    default void onChatMessage(String text) {}
+
     void onDisconnected(String reason);
 }

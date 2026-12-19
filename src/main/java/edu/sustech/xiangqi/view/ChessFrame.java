@@ -98,7 +98,22 @@ public final class ChessFrame extends JFrame {
     private final JMenuItem loadMenuItem = new JMenuItem("读取存档");
     private final JMenuItem hostMenuItem = new JMenuItem("创建局域网房间");
     private final JMenuItem joinMenuItem = new JMenuItem("加入局域网房间");
+    private final JMenuItem chatMenuItem = new JMenuItem("联机聊天");
     private final JMenuItem disconnectMenuItem = new JMenuItem("断开联机");
+
+    private final FlatButton replayStartBtn = createReplayButton("|<", "开局");
+    private final FlatButton replayPrevBtn = createReplayButton("<", "上一步");
+    private final FlatButton replayPlayBtn = createReplayButton("播", "自动播放 / 暂停");
+    private final FlatButton replayNextBtn = createReplayButton(">", "下一步");
+    private final FlatButton replayEndBtn = createReplayButton(">|", "终局 / 退出复盘");
+    private final javax.swing.Timer replayTimer;
+    private boolean replayMode;
+    private int replayStep;
+    private boolean updatingHistory;
+
+    private JDialog chatDialog;
+    private javax.swing.JTextArea chatArea;
+    private final StringBuilder chatLog = new StringBuilder();
 
     private LanSession lanSession;
     private boolean lanConnected;
@@ -120,6 +135,7 @@ public final class ChessFrame extends JFrame {
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         this.board = board;
         this.gameClock = new GameClock(this::refreshClocks, this::handleClockTimeout);
+        this.replayTimer = new javax.swing.Timer(1400, e -> stepReplayForward());
         boardPanel = new BoardPanel(board);
         controller = new ChessController(board, boardPanel, this::refreshStatus);
         controller.setAfterMove(this::maybeAiMove);
@@ -153,6 +169,8 @@ public final class ChessFrame extends JFrame {
             @Override
             public void windowClosing(WindowEvent e) {
                 gameClock.stop();
+                replayTimer.stop();
+                closeChatDialog();
                 if (lanSession != null) {
                     lanSession.close();
                 }
@@ -203,13 +221,17 @@ public final class ChessFrame extends JFrame {
         lanMenu.setForeground(ViewStyle.TEXT);
         hostMenuItem.setFont(menuFont);
         joinMenuItem.setFont(menuFont);
+        chatMenuItem.setFont(menuFont);
         disconnectMenuItem.setFont(menuFont);
         hostMenuItem.addActionListener(event -> hostLanRoom());
         joinMenuItem.addActionListener(event -> joinLanRoom());
+        chatMenuItem.setEnabled(false);
+        chatMenuItem.addActionListener(event -> showChatDialog());
         disconnectMenuItem.setEnabled(false);
         disconnectMenuItem.addActionListener(event -> disconnectLan(true, null));
         lanMenu.add(hostMenuItem);
         lanMenu.add(joinMenuItem);
+        lanMenu.add(chatMenuItem);
         lanMenu.addSeparator();
         lanMenu.add(disconnectMenuItem);
 
@@ -278,7 +300,10 @@ public final class ChessFrame extends JFrame {
             return;
         }
         closePendingDialog();
+        closeChatDialog();
         gameClock.stop();
+        replayTimer.stop();
+        exitReplay();
         boardPanel.clearAnimations();
         if (lanSession != null) {
             lanSession.close();
@@ -359,11 +384,47 @@ public final class ChessFrame extends JFrame {
         historyList.setSelectionBackground(ViewStyle.ACCENT_SOFT);
         historyList.setSelectionForeground(ViewStyle.TEXT);
         historyList.setFixedCellHeight(24);
+        historyList.addListSelectionListener(event -> {
+            if (event.getValueIsAdjusting() || updatingHistory) {
+                return;
+            }
+            int idx = historyList.getSelectedIndex();
+            int total = board.getHistory().size();
+            if (idx >= 0 && idx < total) {
+                if (idx == total - 1) {
+                    exitReplay();
+                } else {
+                    enterReplayStep(idx + 1);
+                }
+            }
+        });
 
         historyScrollPane = new JScrollPane(historyList);
         historyScrollPane.setBorder(BorderFactory.createEmptyBorder());
         historyScrollPane.getViewport().setBackground(ViewStyle.SURFACE);
         card.add(historyScrollPane, BorderLayout.CENTER);
+
+        JPanel replayBar = new JPanel(new GridLayout(1, 5, 4, 0));
+        replayBar.setOpaque(false);
+        replayStartBtn.addActionListener(e -> enterReplayStep(0));
+        replayPrevBtn.addActionListener(e -> {
+            int total = board.getHistory().size();
+            if (total == 0) {
+                return;
+            }
+            int current = replayMode ? replayStep : total;
+            enterReplayStep(Math.max(0, current - 1));
+        });
+        replayPlayBtn.addActionListener(e -> toggleReplayPlay());
+        replayNextBtn.addActionListener(e -> stepReplayForward());
+        replayEndBtn.addActionListener(e -> exitReplay());
+        replayBar.add(replayStartBtn);
+        replayBar.add(replayPrevBtn);
+        replayBar.add(replayPlayBtn);
+        replayBar.add(replayNextBtn);
+        replayBar.add(replayEndBtn);
+        card.add(replayBar, BorderLayout.SOUTH);
+        updateReplayButtons();
         return card;
     }
 
@@ -581,6 +642,9 @@ public final class ChessFrame extends JFrame {
             public void onConnected(String opponent, boolean isRed) {
                 SwingUtilities.invokeLater(() -> {
                     closePendingDialog();
+                    closeChatDialog();
+                    chatLog.setLength(0);
+                    exitReplay();
                     lanConnected = true;
                     localIsRed = isRed;
                     opponentName = opponent;
@@ -602,6 +666,7 @@ public final class ChessFrame extends JFrame {
             public void onMove(int fromRow, int fromCol, int toRow, int toCol) {
                 SwingUtilities.invokeLater(() -> {
                     if (lanConnected && board.tryMove(fromRow, fromCol, toRow, toCol)) {
+                        exitReplay();
                         boardPanel.animateMove(board.getLastMove());
                         if (!board.isGameOver() && board.isInCheck(board.isRedTurn())) {
                             boardPanel.showCheckBanner();
@@ -679,6 +744,7 @@ public final class ChessFrame extends JFrame {
                         return;
                     }
                     if (accepted) {
+                        exitReplay();
                         board.reset();
                         boardPanel.clearAnimations();
                         gameClock.reset();
@@ -686,6 +752,48 @@ public final class ChessFrame extends JFrame {
                         UiComponents.showMessage(ChessFrame.this, "重开结果", "对手同意重开一局。");
                     } else {
                         UiComponents.showMessage(ChessFrame.this, "重开结果", "对手拒绝了重开请求。");
+                    }
+                });
+            }
+
+            @Override
+            public void onUndoRequest() {
+                SwingUtilities.invokeLater(() -> {
+                    if (!lanConnected || lanSession == null || board.getHistory().isEmpty()) {
+                        return;
+                    }
+                    boolean accept = confirm("对手 " + opponentName + " 请求悔棋，是否同意？");
+                    lanSession.sendUndoResponse(accept);
+                    if (accept) {
+                        performLanUndo();
+                    }
+                });
+            }
+
+            @Override
+            public void onUndoResponse(boolean accepted) {
+                SwingUtilities.invokeLater(() -> {
+                    if (!lanConnected) {
+                        return;
+                    }
+                    if (accepted) {
+                        performLanUndo();
+                        UiComponents.showMessage(ChessFrame.this, "悔棋结果", "对手同意了你的悔棋请求。");
+                    } else {
+                        UiComponents.showMessage(ChessFrame.this, "悔棋结果", "对手拒绝了你的悔棋请求。");
+                    }
+                });
+            }
+
+            @Override
+            public void onChatMessage(String text) {
+                SwingUtilities.invokeLater(() -> {
+                    if (!lanConnected) {
+                        return;
+                    }
+                    appendChatLine(opponentName == null ? "对手" : opponentName, text);
+                    if (chatDialog == null || !chatDialog.isVisible()) {
+                        showChatDialog();
                     }
                 });
             }
@@ -699,6 +807,8 @@ public final class ChessFrame extends JFrame {
 
     private void disconnectLan(boolean initiatedByLocal, String reason) {
         closePendingDialog();
+        closeChatDialog();
+        chatLog.setLength(0);
         LanSession current = this.lanSession;
         this.lanSession = null;
         boolean wasConnected = this.lanConnected;
@@ -722,12 +832,13 @@ public final class ChessFrame extends JFrame {
         boolean active = lanSession != null;
         hostMenuItem.setEnabled(!active);
         joinMenuItem.setEnabled(!active);
+        chatMenuItem.setEnabled(lanConnected);
         disconnectMenuItem.setEnabled(active);
         loadMenuItem.setEnabled(!session.isGuest() && !lanConnected && !aiThinking);
         importButton.setEnabled(!lanConnected && !aiThinking);
         aiButton.setEnabled(!active && !aiThinking);
         difficultyBox.setEnabled(!active && !aiThinking);
-        undo.setEnabled(!active && !aiThinking && !board.getHistory().isEmpty());
+        undo.setEnabled(!aiThinking && !board.getHistory().isEmpty() && (!active || lanConnected));
         setTitle(lanConnected
                 ? baseTitle + " [联机 · 对手: " + opponentName + " · 我方" + side(localIsRed) + "]"
                 : baseTitle);
@@ -779,18 +890,33 @@ public final class ChessFrame extends JFrame {
         lastMove.setText(move == null ? "上一步：—" : "上一步：" + move.getMovedPieceName() + " " + move);
         resign.setEnabled(!board.isGameOver());
         draw.setEnabled(!board.isGameOver());
-        undo.setEnabled(!lanConnected && !aiThinking && !board.getHistory().isEmpty());
+        undo.setEnabled(!aiThinking && !board.getHistory().isEmpty() && (lanSession == null || lanConnected));
 
         // 同步右侧着法记录列表
         List<MoveRecord> history = board.getHistory();
-        historyModel.clear();
-        for (int i = 0; i < history.size(); i++) {
-            MoveRecord m = history.get(i);
-            historyModel.addElement(String.format("%02d. %s %s", i + 1, m.getMovedPieceName(), m));
+        if (replayMode && replayStep >= history.size()) {
+            exitReplay();
         }
-        if (!historyModel.isEmpty()) {
-            historyList.ensureIndexIsVisible(historyModel.getSize() - 1);
+        updatingHistory = true;
+        try {
+            historyModel.clear();
+            for (int i = 0; i < history.size(); i++) {
+                MoveRecord m = history.get(i);
+                historyModel.addElement(String.format("%02d. %s %s", i + 1, m.getMovedPieceName(), m));
+            }
+            if (replayMode && replayStep > 0 && replayStep <= historyModel.getSize()) {
+                historyList.setSelectedIndex(replayStep - 1);
+                historyList.ensureIndexIsVisible(replayStep - 1);
+            } else if (!historyModel.isEmpty()) {
+                historyList.ensureIndexIsVisible(historyModel.getSize() - 1);
+            }
+        } finally {
+            updatingHistory = false;
         }
+        historyTitle.setText(replayMode
+                ? String.format("着法记录 · 复盘 %d/%d", replayStep, history.size())
+                : "着法记录");
+        updateReplayButtons();
 
         if (board.isGameOver()) {
             gameClock.stop();
@@ -821,7 +947,7 @@ public final class ChessFrame extends JFrame {
         }
         board.resign(timedOutRed);
         controller.refreshGame();
-        UiComponents.showMessage(this, "对局结束", side(timedOutRed) + "超时判负！");
+        UiComponents.showMessage(this, "对局结束", side(timedOutRed) + "单步超时判负！");
     }
 
     private void applyTheme() {
@@ -875,21 +1001,263 @@ public final class ChessFrame extends JFrame {
 
     // ---------- 悔棋 ----------
 
-    /** 撤销最后一步；人机模式下再撤电脑那步，回到玩家（红方）走棋。 */
+    /** 撤销最后一步；单机人机模式下撤两步，联机模式下向对手发起悔棋协商。 */
     private void undoMove() {
-        if (lanConnected || lanSession != null) {
-            UiComponents.showMessage(this, "提示", "联机对弈中不能悔棋。");
+        if (lanConnected && lanSession != null) {
+            if (board.getHistory().isEmpty()) {
+                return;
+            }
+            if (confirm("向对手 " + opponentName + " 发送悔棋请求？")) {
+                lanSession.sendUndoRequest();
+            }
+            return;
+        }
+        if (lanSession != null) {
+            UiComponents.showMessage(this, "提示", "尚未连接对手，暂时无法悔棋。");
             return;
         }
         if (aiThinking || board.getHistory().isEmpty()) {
             return;
         }
+        exitReplay();
         board.undo();
         if (aiEnabled && !board.isRedTurn() && !board.getHistory().isEmpty()) {
             board.undo();
         }
         boardPanel.clearAnimations();
         controller.refreshGame();
+    }
+
+    private void performLanUndo() {
+        if (board.getHistory().isEmpty()) {
+            return;
+        }
+        exitReplay();
+        board.undo();
+        boardPanel.clearAnimations();
+        controller.refreshGame();
+    }
+
+    // ---------- 局域网聊天 ----------
+
+    private void showChatDialog() {
+        if (chatDialog == null) {
+            chatDialog = new JDialog(this, "联机聊天", false);
+            chatDialog.setSize(340, 360);
+            chatDialog.setLocationRelativeTo(this);
+
+            RoundedPanel card = new RoundedPanel(new BorderLayout(0, 10), 12, false);
+            card.setBorder(BorderFactory.createEmptyBorder(14, 14, 14, 14));
+
+            JLabel title = new JLabel("联机聊天");
+            title.setFont(ViewStyle.uiFont(Font.BOLD, 14f));
+            title.setForeground(ViewStyle.TEXT);
+            card.add(title, BorderLayout.NORTH);
+
+            chatArea = new javax.swing.JTextArea(chatLog.toString());
+            chatArea.setEditable(false);
+            chatArea.setLineWrap(true);
+            chatArea.setWrapStyleWord(true);
+            chatArea.setFont(ViewStyle.uiFont(Font.PLAIN, 13f));
+            chatArea.setBackground(ViewStyle.SURFACE);
+            chatArea.setForeground(ViewStyle.TEXT);
+            JScrollPane scroll = new JScrollPane(chatArea);
+            scroll.setBorder(BorderFactory.createLineBorder(ViewStyle.BORDER));
+            card.add(scroll, BorderLayout.CENTER);
+
+            javax.swing.JTextField input = new javax.swing.JTextField();
+            input.setFont(ViewStyle.uiFont(Font.PLAIN, 13f));
+            FlatButton sendBtn = new FlatButton("发送", Variant.PRIMARY);
+            Runnable doSend = () -> {
+                String text = input.getText().trim();
+                if (text.isEmpty() || !lanConnected || lanSession == null) {
+                    return;
+                }
+                lanSession.sendChat(text);
+                appendChatLine("我", text);
+                input.setText("");
+            };
+            input.addActionListener(e -> doSend.run());
+            sendBtn.addActionListener(e -> doSend.run());
+
+            JPanel bottom = new JPanel(new BorderLayout(6, 0));
+            bottom.setOpaque(false);
+            bottom.add(input, BorderLayout.CENTER);
+            bottom.add(sendBtn, BorderLayout.EAST);
+            card.add(bottom, BorderLayout.SOUTH);
+
+            JPanel wrapper = new JPanel(new BorderLayout());
+            wrapper.setBackground(ViewStyle.BACKGROUND);
+            wrapper.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+            wrapper.add(card, BorderLayout.CENTER);
+            chatDialog.setContentPane(wrapper);
+        }
+        chatDialog.setVisible(true);
+        chatDialog.toFront();
+    }
+
+    private void appendChatLine(String sender, String text) {
+        String line = sender + "：" + text + "\n";
+        chatLog.append(line);
+        if (chatArea != null) {
+            chatArea.append(line);
+            chatArea.setCaretPosition(chatArea.getDocument().getLength());
+        }
+    }
+
+    private void closeChatDialog() {
+        if (chatDialog != null) {
+            chatDialog.dispose();
+            chatDialog = null;
+            chatArea = null;
+        }
+    }
+
+    // ---------- 复盘 / 逐步回放 ----------
+
+    private FlatButton createReplayButton(String text, String tooltip) {
+        FlatButton btn = new FlatButton(text, Variant.SECONDARY);
+        btn.setFont(ViewStyle.uiFont(Font.BOLD, 11.5f));
+        btn.setMargin(new java.awt.Insets(3, 2, 3, 2));
+        btn.setToolTipText(tooltip);
+        return btn;
+    }
+
+    private void enterReplayStep(int step) {
+        List<MoveRecord> history = board.getHistory();
+        if (history.isEmpty()) {
+            exitReplay();
+            return;
+        }
+        int prevStep = replayMode ? replayStep : history.size();
+        int clamped = Math.max(0, Math.min(step, history.size()));
+        if (clamped == history.size()) {
+            exitReplay();
+            if (clamped == prevStep + 1 && !history.isEmpty()) {
+                boardPanel.animateMove(history.get(clamped - 1));
+                if (!board.isGameOver() && board.isInCheck(board.isRedTurn())) {
+                    boardPanel.showCheckBanner();
+                }
+            }
+            return;
+        }
+        Board replayBoard = new Board();
+        for (int i = 0; i < clamped; i++) {
+            MoveRecord m = history.get(i);
+            replayBoard.tryMove(m.getFromRow(), m.getFromCol(), m.getToRow(), m.getToCol());
+        }
+        replayMode = true;
+        replayStep = clamped;
+        controller.setReplayMode(true);
+        boardPanel.setDisplayBoard(replayBoard);
+        if (clamped == prevStep + 1 && clamped > 0) {
+            boardPanel.animateMove(history.get(clamped - 1));
+            if (!replayBoard.isGameOver() && replayBoard.isInCheck(replayBoard.isRedTurn())) {
+                boardPanel.showCheckBanner();
+            }
+        } else if (clamped == prevStep - 1 && prevStep > 0) {
+            boardPanel.animateMoveReverse(history.get(prevStep - 1));
+        }
+        updatingHistory = true;
+        try {
+            if (clamped > 0) {
+                historyList.setSelectedIndex(clamped - 1);
+                historyList.ensureIndexIsVisible(clamped - 1);
+            } else {
+                historyList.clearSelection();
+            }
+        } finally {
+            updatingHistory = false;
+        }
+        historyTitle.setText(String.format("着法记录 · 复盘 %d/%d", replayStep, history.size()));
+        syncReplayStatus(replayBoard, replayStep, history.size());
+        updateReplayButtons();
+    }
+
+    private void syncReplayStatus(Board replayBoard, int step, int total) {
+        boolean red = replayBoard.isRedTurn();
+        boolean inCheck = !replayBoard.isGameOver() && replayBoard.isInCheck(red);
+        modeBadge.setText(String.format("复盘回放 · %d/%d", step, total));
+        modeBadge.setBadgeStyle(ViewStyle.ACCENT_SOFT, ViewStyle.ACCENT);
+        status.setText(switch (replayBoard.getResult()) {
+            case ONGOING -> side(red) + "走棋" + (inCheck ? " · 被将军" : "");
+            case RED_WIN -> "红方胜 · " + replayBoard.getResultReason();
+            case BLACK_WIN -> "黑方胜 · " + replayBoard.getResultReason();
+            case DRAW -> "和棋 · " + replayBoard.getResultReason();
+        });
+        status.setForeground(inCheck || replayBoard.getResult() == Board.GameResult.RED_WIN
+                ? ViewStyle.RED_PIECE : ViewStyle.TEXT);
+        sideDot.setSide(red, replayBoard.getResult());
+        var move = replayBoard.getLastMove();
+        lastMove.setText(move == null ? "上一步：开局" : "上一步：" + move.getMovedPieceName() + " " + move);
+    }
+
+    private void stepReplayForward() {
+        List<MoveRecord> history = board.getHistory();
+        int total = history.size();
+        if (total == 0) {
+            exitReplay();
+            return;
+        }
+        if (!replayMode) {
+            enterReplayStep(0);
+            return;
+        }
+        if (replayStep + 1 >= total) {
+            enterReplayStep(total);
+        } else {
+            enterReplayStep(replayStep + 1);
+        }
+    }
+
+    private void toggleReplayPlay() {
+        if (board.getHistory().isEmpty()) {
+            return;
+        }
+        if (replayTimer.isRunning()) {
+            replayTimer.stop();
+        } else {
+            if (!replayMode) {
+                enterReplayStep(0);
+            }
+            replayTimer.start();
+        }
+        updateReplayButtons();
+    }
+
+    private void exitReplay() {
+        replayTimer.stop();
+        if (!replayMode) {
+            updateReplayButtons();
+            return;
+        }
+        replayMode = false;
+        replayStep = 0;
+        controller.setReplayMode(false);
+        boardPanel.setDisplayBoard(null);
+        updatingHistory = true;
+        try {
+            historyList.clearSelection();
+            if (!historyModel.isEmpty()) {
+                historyList.ensureIndexIsVisible(historyModel.getSize() - 1);
+            }
+        } finally {
+            updatingHistory = false;
+        }
+        historyTitle.setText("着法记录");
+        refreshStatus();
+        updateReplayButtons();
+    }
+
+    private void updateReplayButtons() {
+        int total = board.getHistory().size();
+        boolean hasHistory = total > 0;
+        replayStartBtn.setEnabled(hasHistory && (!replayMode || replayStep > 0));
+        replayPrevBtn.setEnabled(hasHistory && (!replayMode || replayStep > 0));
+        replayPlayBtn.setEnabled(hasHistory);
+        replayPlayBtn.setText(replayTimer.isRunning() ? "停" : "播");
+        replayNextBtn.setEnabled(hasHistory && replayMode);
+        replayEndBtn.setEnabled(replayMode);
     }
 
     // ---------- 人机对战 ----------

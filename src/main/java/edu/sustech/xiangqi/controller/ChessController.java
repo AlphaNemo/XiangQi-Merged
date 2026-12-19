@@ -30,6 +30,7 @@ public class ChessController extends MouseAdapter {
     private Boolean humanSideRed = null;
     private Runnable afterMove = null;
     private Runnable onMoveFailed = null;
+    private boolean replayMode = false;
 
     public ChessController(Board board, BoardPanel boardPanel, Runnable refreshStatus) {
         this.board = board;
@@ -59,6 +60,14 @@ public class ChessController extends MouseAdapter {
         onMoveFailed = callback;
     }
 
+    /** 复盘回放模式下禁止直接操作棋盘。 */
+    public void setReplayMode(boolean replayMode) {
+        this.replayMode = replayMode;
+        if (replayMode) {
+            clearSelection();
+        }
+    }
+
     public void refreshGame() {
         clearSelection();
         refreshStatus.run();
@@ -77,7 +86,7 @@ public class ChessController extends MouseAdapter {
     }
 
     private void handleClick(int row, int col) {
-        if (board.isGameOver()) {
+        if (replayMode || board.isGameOver()) {
             return;
         }
         if (localSideRed != null && board.isRedTurn() != localSideRed) {

@@ -4,25 +4,25 @@ import javax.swing.Timer;
 import java.util.function.Consumer;
 
 /**
- * 红黑双时钟倒计时管理器，基于 Swing {@link Timer} 运行在 EDT 上。
+ * 单步限时倒计时管理器，基于 Swing {@link Timer} 运行在 EDT 上。
  */
 final class GameClock {
     enum TimeControl {
         UNLIMITED("不限时", 0),
-        BLITZ_5("快棋 5 分钟", 5 * 60),
-        RAPID_10("常规 10 分钟", 10 * 60),
-        CLASSIC_15("慢棋 15 分钟", 15 * 60);
+        STEP_30("单步 30 秒", 30),
+        STEP_60("单步 60 秒", 60),
+        STEP_120("单步 120 秒", 120);
 
         private final String displayName;
-        private final int secondsPerSide;
+        private final int secondsPerMove;
 
-        TimeControl(String displayName, int secondsPerSide) {
+        TimeControl(String displayName, int secondsPerMove) {
             this.displayName = displayName;
-            this.secondsPerSide = secondsPerSide;
+            this.secondsPerMove = secondsPerMove;
         }
 
-        int getSecondsPerSide() {
-            return secondsPerSide;
+        int getSecondsPerMove() {
+            return secondsPerMove;
         }
 
         @Override
@@ -32,7 +32,7 @@ final class GameClock {
     }
 
     private static final int TICK_MS = 200;
-    private static final long LOW_TIME_THRESHOLD_MS = 30_000L;
+    private static final long LOW_TIME_THRESHOLD_MS = 10_000L;
 
     private final Runnable onUpdate;
     private final Consumer<Boolean> onTimeout;
@@ -69,7 +69,7 @@ final class GameClock {
 
     void reset() {
         stop();
-        long initialMs = control.getSecondsPerSide() * 1000L;
+        long initialMs = control.getSecondsPerMove() * 1000L;
         redRemainingMs = initialMs;
         blackRemainingMs = initialMs;
         redTurn = true;
@@ -81,6 +81,9 @@ final class GameClock {
             stop();
             return;
         }
+        long initialMs = control.getSecondsPerMove() * 1000L;
+        redRemainingMs = initialMs;
+        blackRemainingMs = initialMs;
         this.redTurn = redTurn;
         this.lastTickMs = System.currentTimeMillis();
         this.running = true;
@@ -99,7 +102,12 @@ final class GameClock {
             start(redTurn);
             return;
         }
-        consumeElapsed();
+        if (this.redTurn == redTurn) {
+            return;
+        }
+        long initialMs = control.getSecondsPerMove() * 1000L;
+        redRemainingMs = initialMs;
+        blackRemainingMs = initialMs;
         this.redTurn = redTurn;
         this.lastTickMs = System.currentTimeMillis();
         onUpdate.run();
@@ -113,7 +121,7 @@ final class GameClock {
     }
 
     boolean isLowTime(boolean red) {
-        if (isUnlimited()) {
+        if (isUnlimited() || !running || red != redTurn) {
             return false;
         }
         long remaining = red ? redRemainingMs : blackRemainingMs;
