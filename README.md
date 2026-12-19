@@ -69,3 +69,12 @@
 
 - **子力差**：仅人机对战模式下在状态卡片显示「子力 红 X / 黑 Y · 差 ±N」，落子、悔棋、导入棋谱、读档后实时刷新；联机或单机模式隐藏。实现为 `AiPlayer.material(Board, boolean)`，`AiPlayer.evaluate()` 复用同一方法，界面与 AI 共用一份子力定义（车900/炮450/马400/士象200/兵卒100，过河兵卒 +60，将帅 10000）。
 - **失败原因**：点击落子被棋规拒绝时，状态卡片显示具体原因（如「马走日，且不能蹩马腿」「不能送将或将帅照面」「现在轮到黑方走棋」），成功落子后自动清除。实现为 `Board.getLastMoveError()`，`tryMove()` 各失败分支经 `failMove()` 记录原因，成功落子与 `reset()` 后清空；`ChessController.setOnMoveFailed()` 在失败时通知界面。AI 搜索在 `copyForSearch()` 副本上进行，不会污染真实棋局的失败原因。
+
+## 战绩统计
+
+「账号 → 战绩统计」查看当前账号的总局数、胜/负/和、胜率、累计对局时长与最近一局结果；菜单项直接显示简写（如「战绩统计 · 3胜 1负 2和」），终局后自动刷新。游客不记录战绩，菜单项禁用并提示「需登录」。
+
+- 终局（将死/困毙、认输、提和、单步超时）在 `ChessFrame.refreshStatus()` 统一检测，用 `resultRecorded` 保证一局只入账一次；主题切换、复盘退出等重绘不会重复计数。
+- 统计口径：联机按本地方、人机按玩家（红方）、单机对弈按红方；对局时长从开局/重开/读档/导入棋谱时刻算到终局。
+- 存储见 `persistence/StatsRepository.java`：沿用 `SaveRepository` 的用户名 SHA-256 文件名，落在 `~/.xiangqi/stats/<hash>.txt`，用 `Properties` + `LocalFiles` 原子写（与账号、存档一致）。`Stats` 快照提供 `getWinRate()` / `summary()`；写入失败时状态卡片给出提示，不影响对局。
+- `Main` 注入 `StatsRepository`，`ChessFrame` 新增对应构造重载；旧的三参/四参构造仍可用（默认目录 `~/.xiangqi/stats`）。

@@ -9,6 +9,7 @@ import edu.sustech.xiangqi.model.MoveRecord;
 import edu.sustech.xiangqi.network.LanListener;
 import edu.sustech.xiangqi.network.LanSession;
 import edu.sustech.xiangqi.persistence.SaveRepository;
+import edu.sustech.xiangqi.persistence.StatsRepository;
 import edu.sustech.xiangqi.view.UiComponents.FlatButton;
 import edu.sustech.xiangqi.view.UiComponents.FlatButton.Variant;
 import edu.sustech.xiangqi.view.UiComponents.RoundedPanel;
@@ -65,6 +66,7 @@ public final class ChessFrame extends JFrame {
     private final BoardPanel boardPanel;
     private final Board board;
     private final ChessController controller;
+    private final StatsRepository stats;
 
     private final StatusBadge modeBadge = new StatusBadge("单机对弈");
     private final SideDot sideDot = new SideDot();
@@ -86,6 +88,7 @@ public final class ChessFrame extends JFrame {
     private JMenu themeMenu;
     private JMenu soundMenu;
     private JMenu accountMenu;
+    private JMenuItem statsMenuItem;
     private JLabel historyTitle;
     private JScrollPane historyScrollPane;
 
@@ -127,14 +130,24 @@ public final class ChessFrame extends JFrame {
     private boolean localIsRed;
     private String opponentName;
     private JDialog pendingDialog;
+    // 战绩统计：一局开始时间与「本局结果已入账」标记，避免重绘重复计数
+    private long gameStartMs;
+    private boolean resultRecorded;
 
     public ChessFrame(Board board, Session session, SaveRepository saves) {
         this(board, session, saves, null);
     }
 
     public ChessFrame(Board board, Session session, SaveRepository saves, Runnable onLogout) {
+        this(board, session, saves,
+                new StatsRepository(Path.of(System.getProperty("user.home"), ".xiangqi", "stats")), onLogout);
+    }
+
+    public ChessFrame(Board board, Session session, SaveRepository saves,
+                      StatsRepository stats, Runnable onLogout) {
         super(session.isGuest() ? "中国象棋 · 游客" : "中国象棋 · " + session.getUsername());
         this.session = session;
+        this.stats = stats;
         this.onLogout = onLogout;
         this.baseTitle = getTitle();
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -212,6 +225,7 @@ public final class ChessFrame extends JFrame {
                 saves.load(session, board);
                 boardPanel.clearAnimations();
                 gameClock.reset();
+                gameStartMs = System.currentTimeMillis();
                 controller.refreshGame();
                 maybeAiMove();
             } catch (IOException e) {
@@ -286,10 +300,16 @@ public final class ChessFrame extends JFrame {
         JMenuItem userInfoItem = new JMenuItem("当前：" + (session.isGuest() ? "游客" : session.getUsername()));
         userInfoItem.setFont(menuFont);
         userInfoItem.setEnabled(false);
+        statsMenuItem = new JMenuItem("战绩统计");
+        statsMenuItem.setFont(menuFont);
+        statsMenuItem.setEnabled(!session.isGuest());
+        statsMenuItem.addActionListener(e -> showStats());
+        updateStatsMenu();
         JMenuItem logoutItem = new JMenuItem("退出登录");
         logoutItem.setFont(menuFont);
         logoutItem.addActionListener(e -> handleLogout());
         accountMenu.add(userInfoItem);
+        accountMenu.add(statsMenuItem);
         accountMenu.addSeparator();
         accountMenu.add(logoutItem);
 
@@ -303,6 +323,71 @@ public final class ChessFrame extends JFrame {
         menuBar.add(soundMenu);
         menuBar.add(accountMenu);
         setJMenuBar(menuBar);
+    }
+
+    /** 账号菜单上显示战绩简写；读取失败时保留基础标题。 */
+    private void updateStatsMenu() {
+        if (session.isGuest()) {
+            statsMenuItem.setText("战绩统计（需登录）");
+            return;
+        }
+        try {
+            statsMenuItem.setText("战绩统计 · " + stats.load(session).summary());
+        } catch (IOException e) {
+            statsMenuItem.setText("战绩统计");
+        }
+    }
+
+    /** 打开战绩统计对话框；游客菜单项已禁用。 */
+    private void showStats() {
+        try {
+            StatsRepository.Stats data = stats.load(session);
+            String text = String.format(
+                    "账号：%s%n总局数：%d%n胜 / 负 / 和：%d / %d / %d%n胜率：%.1f%%%n"
+                            + "累计对局时长：%s%n最近一局：%s · %s%n%n"
+                            + "统计口径：联机按本地方、人机按玩家（红方）、单机按红方；"
+                            + "时长按本窗口内的对局计时。",
+                    session.getUsername(), data.getGames(), data.getWins(), data.getLosses(), data.getDraws(),
+                    data.getWinRate(), formatDuration(data.getTotalSeconds()),
+                    data.getGames() == 0 ? "—"
+                            : data.lastResultText() + " · " + formatDuration(data.getLastSeconds()));
+            UiComponents.showMessage(this, "战绩统计", text);
+        } catch (IOException e) {
+            UiComponents.showError(this, "战绩统计", e.getMessage());
+        }
+    }
+
+    /** 一局终局时把结果记入当前账号战绩，靠 resultRecorded 保证只记一次。 */
+    private void recordResult() {
+        long seconds = gameStartMs == 0L ? 0L
+                : (System.currentTimeMillis() - gameStartMs) / 1000L;
+        gameStartMs = 0L;
+        if (session.isGuest()) {
+            return;
+        }
+        boolean localRed = lanConnected ? localIsRed : true; // 人机与单机均以红方为本地视角
+        StatsRepository.Result result = switch (board.getResult()) {
+            case DRAW -> StatsRepository.Result.DRAW;
+            case RED_WIN -> localRed ? StatsRepository.Result.WIN : StatsRepository.Result.LOSS;
+            case BLACK_WIN -> localRed ? StatsRepository.Result.LOSS : StatsRepository.Result.WIN;
+            case ONGOING -> null;
+        };
+        if (result == null) {
+            return;
+        }
+        try {
+            stats.record(session, result, seconds);
+            updateStatsMenu();
+        } catch (IOException e) {
+            hintLabel.setText("战绩写入失败：" + e.getMessage());
+            hintLabel.setVisible(true);
+        }
+    }
+
+    private static String formatDuration(long seconds) {
+        long minutes = seconds / 60L;
+        long rest = seconds % 60L;
+        return minutes > 0 ? minutes + "分" + rest + "秒" : rest + "秒";
     }
 
     private void handleLogout() {
@@ -455,6 +540,7 @@ public final class ChessFrame extends JFrame {
                 board.reset();
                 boardPanel.clearAnimations();
                 gameClock.reset();
+                gameStartMs = System.currentTimeMillis();
                 controller.refreshGame();
             }
         });
@@ -664,6 +750,7 @@ public final class ChessFrame extends JFrame {
                     board.reset();
                     boardPanel.clearAnimations();
                     gameClock.reset();
+                    gameStartMs = System.currentTimeMillis();
                     boardPanel.setFlipped(!isRed);
                     controller.setNetworkMode(isRed, (fr, fc, tr, tc) -> {
                         if (lanSession != null) {
@@ -747,6 +834,7 @@ public final class ChessFrame extends JFrame {
                         board.reset();
                         boardPanel.clearAnimations();
                         gameClock.reset();
+                        gameStartMs = System.currentTimeMillis();
                         controller.refreshGame();
                     }
                 });
@@ -763,6 +851,7 @@ public final class ChessFrame extends JFrame {
                         board.reset();
                         boardPanel.clearAnimations();
                         gameClock.reset();
+                        gameStartMs = System.currentTimeMillis();
                         controller.refreshGame();
                         UiComponents.showMessage(ChessFrame.this, "重开结果", "对手同意重开一局。");
                     } else {
@@ -935,8 +1024,18 @@ public final class ChessFrame extends JFrame {
 
         if (board.isGameOver()) {
             gameClock.stop();
-        } else if (!gameClock.isUnlimited()) {
-            gameClock.switchTurn(red);
+            if (!resultRecorded) {
+                resultRecorded = true;
+                recordResult();
+            }
+        } else {
+            resultRecorded = false;
+            if (gameStartMs == 0L) {
+                gameStartMs = System.currentTimeMillis();
+            }
+            if (!gameClock.isUnlimited()) {
+                gameClock.switchTurn(red);
+            }
         }
         refreshClocks();
     }
@@ -1357,6 +1456,7 @@ public final class ChessFrame extends JFrame {
             if (result.isSuccess()) {
                 boardPanel.clearAnimations();
                 gameClock.reset();
+                gameStartMs = System.currentTimeMillis();
             }
             controller.refreshGame();
             if (result.isSuccess()) {
