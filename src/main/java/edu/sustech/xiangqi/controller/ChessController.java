@@ -33,6 +33,7 @@ public class ChessController extends MouseAdapter {
     private Runnable onMoveFailed = null;
     private boolean replayMode = false;
 
+    // 将后台/控制层事件绑定到模型与视图，refreshStatus 用于解耦窗口状态刷新
     public ChessController(Board board, BoardPanel boardPanel, Runnable refreshStatus) {
         this.board = board;
         this.boardPanel = boardPanel;
@@ -69,6 +70,7 @@ public class ChessController extends MouseAdapter {
         }
     }
 
+    /** 重置选中高亮并回调主窗口刷新状态栏、着法列表和按钮可用性。 */
     public void refreshGame() {
         clearSelection();
         refreshStatus.run();
@@ -76,10 +78,12 @@ public class ChessController extends MouseAdapter {
 
     @Override
     public void mouseClicked(MouseEvent event) {
+        // 仅响应鼠标左键点击
         if (!SwingUtilities.isLeftMouseButton(event)) {
             return;
         }
 
+        // 将屏幕像素坐标换算为棋盘行列（自动兼容翻转视角）
         Point position = boardPanel.getIntersectionAt(event.getX(), event.getY());
         if (position != null) {
             handleClick(position.y, position.x);
@@ -87,21 +91,26 @@ public class ChessController extends MouseAdapter {
     }
 
     private void handleClick(int row, int col) {
+        // 复盘回放或终局后禁止继续走棋
         if (replayMode || board.isGameOver()) {
             return;
         }
+        // 联机模式下仅允许在己方回合操作
         if (localSideRed != null && board.isRedTurn() != localSideRed) {
             return;
         }
+        // 人机模式下轮到 AI 思考/落子时禁止操作
         if (humanSideRed != null && board.isRedTurn() != humanSideRed) {
             return;
         }
+        // 再次点击已选中的棋子则取消选中
         if (row == selectedRow && col == selectedCol) {
             clearSelection();
             return;
         }
 
         Piece clickedPiece = board.getPieceAt(row, col);
+        // 尚未选中棋子时，仅允许选中当前回合的己方棋子
         if (selectedRow == -1) {
             if (clickedPiece != null && clickedPiece.isRed() == board.isRedTurn()) {
                 select(row, col);

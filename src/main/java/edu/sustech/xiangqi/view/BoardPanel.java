@@ -107,16 +107,19 @@ public final class BoardPanel extends JPanel {
         repaint();
     }
 
+    /** 获取当前用于绘制的棋盘：回放模式用临时快照，正常模式用真实棋盘。 */
     private Board activeBoard() {
         return displayBoard != null ? displayBoard : board;
     }
 
     /** 启动一次落子滑行与（如有）吃子涟漪动画。 */
     public void animateMove(MoveRecord move) {
+        // 没有走棋记录时清理旧动画并直接返回，防止空指针
         if (move == null) {
             clearAnimations();
             return;
         }
+        // 优先取记录中的棋子对象；缺失时从当前棋盘目标格兜底查询
         Piece moved = move.getMovedPiece();
         if (moved == null) {
             moved = activeBoard().getPieceAt(move.getToRow(), move.getToCol());
@@ -526,11 +529,13 @@ public final class BoardPanel extends JPanel {
         g.drawString(text, x - metrics.stringWidth(text) / 2, baseline);
     }
 
+    /** 将模型列号映射为屏幕 X 像素；翻转视角时做中心对称变换（col -> 8 - col）。 */
     private int screenX(int col) {
         int viewCol = flipped ? (Board.COLS - 1 - col) : col;
         return X_MARGIN + viewCol * CELL_SIZE;
     }
 
+    /** 将模型行号映射为屏幕 Y 像素；翻转视角时做中心对称变换（row -> 9 - row）。 */
     private int screenY(int row) {
         int viewRow = flipped ? (Board.ROWS - 1 - row) : row;
         return Y_MARGIN + viewRow * CELL_SIZE;

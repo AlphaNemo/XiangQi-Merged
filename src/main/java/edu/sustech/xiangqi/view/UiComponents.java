@@ -273,14 +273,17 @@ final class UiComponents {
         }
     }
 
+    /** 统一风格的信息提示框（单确定按钮）。 */
     static void showMessage(java.awt.Component parent, String title, String message) {
         showDialog(parent, title, createMessageBody(message), "确定", null, FlatButton.Variant.PRIMARY);
     }
 
+    /** 统一风格的错误提示框（红色标题与危险按钮样式）。 */
     static void showError(java.awt.Component parent, String title, String message) {
         showDialog(parent, title, createMessageBody(message), "确定", null, FlatButton.Variant.DANGER);
     }
 
+    /** 统一风格的二选一确认框，点击确定返回 true。 */
     static boolean showConfirm(java.awt.Component parent, String title, String message) {
         return showDialog(parent, title, createMessageBody(message), "确定", "取消", FlatButton.Variant.PRIMARY);
     }

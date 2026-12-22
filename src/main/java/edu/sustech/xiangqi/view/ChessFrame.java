@@ -209,7 +209,7 @@ public final class ChessFrame extends JFrame {
         gameMenu.setForeground(ViewStyle.TEXT);
         JMenuItem save = new JMenuItem("保存当前棋局");
         save.setFont(menuFont);
-        save.setEnabled(!session.isGuest());
+        save.setEnabled(!session.isGuest()); // 游客禁止存档
         save.addActionListener(event -> {
             try {
                 saves.save(session, board);
@@ -219,9 +219,10 @@ public final class ChessFrame extends JFrame {
             }
         });
         loadMenuItem.setFont(menuFont);
-        loadMenuItem.setEnabled(!session.isGuest());
+        loadMenuItem.setEnabled(!session.isGuest()); // 游客禁止读档
         loadMenuItem.addActionListener(event -> {
             try {
+                // 恢复棋盘后依次清理残留动画、重置计时、同步界面并衔接 AI 回合
                 saves.load(session, board);
                 boardPanel.clearAnimations();
                 gameClock.reset();

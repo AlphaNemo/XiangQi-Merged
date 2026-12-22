@@ -154,13 +154,15 @@ public final class LanSession {
         }
     }
 
+    /** 配置 TCP 参数并绑定 UTF-8 行输出流。 */
     private void attachSocket(Socket s) throws IOException {
-        s.setTcpNoDelay(true);
-        s.setKeepAlive(true);
+        s.setTcpNoDelay(true);   // 禁用 Nagle 算法，降低走棋与聊天延迟
+        s.setKeepAlive(true);    // 开启心跳检测，及时感知异常断线
         this.socket = s;
         this.out = new PrintWriter(new OutputStreamWriter(s.getOutputStream(), StandardCharsets.UTF_8), true);
     }
 
+    /** 后台守护线程的消息读取循环，解析单行文本协议并分发至回调。 */
     private void readLoop(BufferedReader in) {
         try {
             String line;
