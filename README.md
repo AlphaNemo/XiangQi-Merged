@@ -1,80 +1,86 @@
 # XiangQi-Merged
 
-中国象棋课程项目合并版。当前已包含棋谱导入、局域网联机对战与人机对战（三档难度），棋规、账号、存读档、界面样式保持原有结构。
+Java 21 + Swing 中国象棋项目，无第三方依赖。运行入口为 `edu.sustech.xiangqi.Main`。
 
-## 棋谱导入
+## 模块结构
 
-运行 `edu.sustech.xiangqi.Main`，登录或选择游客进入棋盘界面，点击底部「导入棋谱」按钮，选择棋谱文本文件即可。
+代码位于 `src/main/java/edu/sustech/xiangqi/`：
 
-- 解析结果会在临时棋盘上逐步 `tryMove` 重放校验，**全部合法才一次性替换当前局面**；任何一步非法，原棋局完全不变，并提示出错步数与原因。
-- 导入成功后自动清选中、重绘棋盘并刷新状态栏与上一步信息，可继续对局或存读档。
-- 文件按 UTF-8 读取；检测到乱码时自动按 GBK 重试（兼容 Windows 记事本另存的 ANSI 文本）。
+- `account/`：`AccountService`（注册、登录、游客会话，密码使用随机盐 `PBKDF2WithHmacSHA256` 哈希存储，兼容旧明文）
+- `model/`：`Board`、`Piece` 及七类棋子类、`MoveRecord`、`GameSnapshot`、`ChessManual`、`AiPlayer`
+- `controller/`：`ChessController`（鼠标选子/落子、回合与模式权限控制、回调通知）
+- `network/`：`LanMessage`、`LanSession`、`LanListener`（TCP 局域网联机与聊天）
+- `persistence/`：`LocalFiles`、`SaveRepository`、`StatsRepository`
+- `view/`：`LoginFrame`、`LoginPanel`、`ChessFrame`、`BoardPanel`、`GameClock`、`SoundPlayer`、`UiComponents`、`ViewStyle`
 
-### 支持的棋谱格式
+## 主要功能
 
-| 格式 | 示例 |
-| --- | --- |
-| 中文记谱 | `炮二平五 马8进7 前炮进四` |
-| ICCS 风格坐标 | `h7e7 h0g2`（列 a~i 对应 0~8 列，行号直接是 `Board` 的 row 0~9） |
-| 项目内部坐标 | `7,7-7,4` / `(7,7)->(7,4)` |
-| 存档文本 | `GameSnapshot.toText()` 的输出，整份文件走 `Board.restore()` |
+### 账号与存读档
 
-同时容忍回合序号 `1.`、结果标记 `1-0` / `0-1` / `*`、注释（`#`、`//`、`;`、`{...}`）、PGN 头信息行、空行与 UTF-8 BOM；前两类格式可混写在同一份棋谱里。
+- 启动后进入 `LoginFrame`，支持注册、登录和游客模式。
+- 账号文件保存在 `~/.xiangqi/accounts-plaintext.properties`（文件名沿用旧名，密码已改为 `pbkdf2:<iterations>:<salt>:<hash>` 格式），写入时通过 `accounts.lock` 文件锁和 `LocalFiles.write()` 保证原子性。
+- 存档保存在 `~/.xiangqi/saves/<sha256>.txt`，游客不可存读档；读档时通过 `Board.restore()` 从开局重放历史校验，失败时保留原对局。
+- 联机或 AI 思考期间禁用读档。
 
-`manual/example-chinese.txt` 与 `manual/example-iccs.txt` 是同一局「中炮对屏风马」的两种写法，各 6 步，导入后盘面完全一致，可直接用来试功能。
+### 对局与棋规
 
-### 代码入口
+- `Board.tryMove()` 负责回合校验、己方/将帅目标检查、局部走法（`Piece.canMove()`）、送将与将帅照面检查、将军与将死/困毙判定。
+- 走棋失败原因保存在 `Board.getLastMoveError()`，成功落子或 `reset()` 后清空；`ChessController` 通过 `onMoveFailed` 回调通知界面显示。
+- `Board.undo()` 根据 `MoveRecord` 中保存的 `movedPiece` 与 `capturedPiece` 撤销最后一步。人机对战下一次撤销两步（电脑应手和玩家落子）；联机模式下改为发送 `UNDO_REQ` 经双方确认后执行。
+- 复盘时 `ChessFrame` 生成对应步数的临时 `Board` 并调用 `BoardPanel.setDisplayBoard()`，同时通过 `ChessController.setReplayMode(true)` 屏蔽棋盘点击。
 
-`model/ChessManual.java` 的 `ChessManual.importTo(Board board, String text)` 返回 `ImportResult`（是否成功、步数、消息、着法列表）；界面入口为 `view/ChessFrame.java` 的「导入棋谱」按钮。
+### 棋谱导入
 
-## 人机对战（含难度设置）
+入口：`ChessManual.importTo(Board board, String text)`，返回 `ImportResult`。界面入口为底部「导入棋谱」按钮。
 
-底部「人机对战：关」按钮开启后玩家执红、电脑执黑自动应手；旁边「难度」下拉框可选三档：
+支持格式：
+- 中文记谱：`炮二平五`、`马8进7`、`前炮进四`
+- ICCS 风格坐标：`h7e7`、`h2-e2`（列 `a`~`i` 对应 0~8，行 `0`~`9` 对应 `Board` 行号）
+- 内部坐标：`7,7-7,4`、`(7,7)->(7,4)`
+- 存档文本：`GameSnapshot.toText()` 输出格式
 
-| 难度 | 搜索层数 | 随机扰动 | 开局选点耗时（实测） |
-| --- | --- | --- | --- |
-| 简单 | 1 | 0~400 | ~2ms |
-| 普通（默认） | 2 | 0~5 | ~20ms |
-| 困难 | 3 | 无 | ~350ms |
+支持忽略回合序号（`1.`）、结果标记（`1-0` / `0-1` / `*`）、注释（`#`、`//`、`;`、`{...}`）、PGN 头信息行和 UTF-8 BOM。文件按 UTF-8 读取，含替换字符时改用 GBK 重读。
 
-层数越多越能算到对手应手，扰动越大越会「随手」。状态栏会显示当前难度与「电脑思考中...」；难度在电脑下一次走棋时生效。
+示例文件：`manual/example-chinese.txt`、`manual/example-iccs.txt`。
 
-人机与联机互斥：联机中不能开启人机，开启后创建/加入房间会提示先关闭。电脑思考期间禁用开关、难度框、导入棋谱与读取存档；导入棋谱或读档后若轮到黑方，电脑会自动应手。
+导入时在临时 `Board` 上逐一调用 `tryMove()` 校验，全部合法后通过 `board.restore()` 一次性替换当前局面；任意一步失败则原局面不变，并返回出错步数与原因。
 
-实现见 `model/AiPlayer.java`（子力估值 + negamax 搜索，`chooseMove(board, aiRed, difficulty)`）与 `model/Board.java` 新增的 `getLegalMoves()` / `copyForSearch()`（搜索在副本上进行，不改变真实棋局）；计算放在后台线程 `xiangqi-ai`，不卡界面。
+### 人机对战
 
-## 悔棋
+入口：`AiPlayer.chooseMove(Board board, boolean aiRed, Difficulty difficulty)`。计算在后台线程 `xiangqi-ai` 中执行，通过 `SwingUtilities.invokeLater()` 回到 EDT 落子。
 
-右侧控件卡片新增「悔棋」按钮，撤销最后一步：还原起点棋子、终点被吃子、行棋方与将军状态，并清除终局/提和标记；无历史、电脑思考中、联机对弈时按钮禁用（联机需双方同意，故不开放单方悔棋）。
-
-实现为 `model/Board.java` 的 `undo()`（返回 boolean），依赖 `MoveRecord` 新增的 `getMovedPiece()` / `getCapturedPiece()` 取回棋子对象；`ChessFrame.undoMove()` 撤销后调用 `controller.refreshGame()` 清除旧选中、刷新状态栏与右侧着法记录列表。
-
-人机对战开启时一次撤销两步（电脑应手 + 玩家那步），回到玩家执红走棋，避免撤一步后电脑立刻重新应手。棋谱导入、存读档的历史与撤销结果保持一致。
-
-## 行棋音效
-
-菜单栏新增「音效 → 行棋音效」开关（默认开启），落子、吃子、将军分别播放不同提示音，三类按「吃子 > 将军 > 落子」优先级择一播放。音色对齐网上象棋游戏的主流做法（lichess 默认 104ms 干燥木质拍击、天天象棋的单次棋子触盘撞击声、象棋巫师/chess.com 的 MOVE / CAPTURE / CHECK 分离音效）：温暖的中低频木质体、极短促、无混响尾音、无音乐性泛音。
-
-| 情况 | 音色 | 时长 |
+| 难度 | 搜索层数 | 随机扰动 |
 | --- | --- | --- |
-| 普通落子 | 单记 dry wooden tap（235Hz 非谐波共鸣 + 接触瞬态，16ms 后极轻回弹） | 120ms |
-| 吃子 | 更沉的首击（190Hz）+ 58ms 后较轻的第二记，形成「啪—嗒」连击 | 220ms |
-| 将军 | 落子声 + 短促提示铃（1180Hz，对应 chess.com 的 move-check） | 200ms |
+| 简单 (`EASY`) | 1 | 0~399 |
+| 普通 (`NORMAL`) | 2 | 0~4 |
+| 困难 (`HARD`) | 3 | 0 |
 
-音效由 `view/SoundPlayer.java` 用 `javax.sound.sampled` 现场合成 16 位单声道 PCM：木质体为正弦叠加非谐波泛音，接触瞬态由固定种子的带通噪声提供，整体快速指数衰减；经 `SourceDataLine` 在后台守护线程 `xiangqi-sound` 播放，**不需要任何外部音频文件**，也不会阻塞 Swing 事件派发线程；无音频设备时静默降级，不影响对局。
+估值使用 `AiPlayer.material(Board, boolean)`：将帅 10000、车 900、炮 450、马 400、士象 200、兵卒 100，过河兵卒 +60，终局 ±100000。搜索采用 negamax，每次在 `board.copyForSearch()` 副本上进行，不修改真实棋盘。界面上的子力差显示复用同一 `material()` 方法，仅在人机模式下展示。
 
-走棋落定的各处统一调用 `SoundPlayer.playMove(MoveRecord, boolean inCheck)`：本地走棋（`controller/ChessController.java`）、联机对手来棋、人机应手与复盘前进（`view/ChessFrame.java`）；复盘后退、悔棋、导入棋谱不发声。
+人机与联机互斥。
 
-## 子力差实时显示与走棋失败原因提示
+### 局域网联机与聊天
 
-- **子力差**：仅人机对战模式下在状态卡片显示「子力 红 X / 黑 Y · 差 ±N」，落子、悔棋、导入棋谱、读档后实时刷新；联机或单机模式隐藏。实现为 `AiPlayer.material(Board, boolean)`，`AiPlayer.evaluate()` 复用同一方法，界面与 AI 共用一份子力定义（车900/炮450/马400/士象200/兵卒100，过河兵卒 +60，将帅 10000）。
-- **失败原因**：点击落子被棋规拒绝时，状态卡片显示具体原因（如「马走日，且不能蹩马腿」「不能送将或将帅照面」「现在轮到黑方走棋」），成功落子后自动清除。实现为 `Board.getLastMoveError()`，`tryMove()` 各失败分支经 `failMove()` 记录原因，成功落子与 `reset()` 后清空；`ChessController.setOnMoveFailed()` 在失败时通知界面。AI 搜索在 `copyForSearch()` 副本上进行，不会污染真实棋局的失败原因。
+默认端口 `18888`，使用 UTF-8 单行文本协议（`LanMessage`）：
 
-## 战绩统计
+- 握手与对局：`HELLO`、`START`、`MOVE`、`RESIGN`、`BYE`
+- 协商：`DRAW_OFFER` / `DRAW_ACCEPT` / `DRAW_REJECT`、`RESTART_REQ` / `RESTART_OK` / `RESTART_NO`、`UNDO_REQ` / `UNDO_OK` / `UNDO_NO`
+- 聊天：`CHAT`
 
-「账号 → 战绩统计」查看当前账号的总局数、胜/负/和、胜率、累计对局时长与最近一局结果；菜单项直接显示简写（如「战绩统计 · 3胜 1负 2和」），终局后自动刷新。游客不记录战绩，菜单项禁用并提示「需登录」。
+`LanSession` 开启了 `TCP_NODELAY` 和 `SO_KEEPALIVE`；`getLocalLanAddresses()` 会过滤回环和常见虚拟网卡（vmware、virtualbox、vbox、hyper-v、vethernet、wsl、docker、tailscale、zerotier、tap、tun、vpn）。网络回调在 `ChessFrame` 中通过 `SwingUtilities.invokeLater()` 切回 EDT。
 
-- 终局（将死/困毙、认输、提和、单步超时）在 `ChessFrame.refreshStatus()` 统一检测，用 `resultRecorded` 保证一局只入账一次；主题切换、复盘退出等重绘不会重复计数。
-- 统计口径：联机按本地方、人机按玩家（红方）、单机对弈按红方；对局时长从开局/重开/读档/导入棋谱时刻算到终局。
-- 存储见 `persistence/StatsRepository.java`：沿用 `SaveRepository` 的用户名 SHA-256 文件名，落在 `~/.xiangqi/stats/<hash>.txt`，用 `Properties` + `LocalFiles` 原子写（与账号、存档一致）。`Stats` 快照提供 `getWinRate()` / `summary()`；写入失败时状态卡片给出提示，不影响对局。
-- `Main` 注入 `StatsRepository`，`ChessFrame` 新增对应构造重载；旧的三参/四参构造仍可用（默认目录 `~/.xiangqi/stats`）。
+### 行棋音效
+
+`SoundPlayer` 使用 `javax.sound.sampled` 现场合成 44.1kHz、16 位单声道 PCM，无需外部音频文件：
+
+- `MOVE`：120ms，235Hz 木质敲击加轻微回弹
+- `CAPTURE`：220ms，190Hz 首击加 58ms 后 275Hz 第二击
+- `CHECK`：200ms，落子声叠加 1180Hz/1770Hz 短促提示音
+
+播放优先级为吃子 > 将军 > 落子，在守护线程 `xiangqi-sound` 中执行，无音频设备时静默忽略。菜单栏「音效」可开关。
+
+### 战绩统计
+
+`StatsRepository` 按用户名 SHA-256 哈希保存于 `~/.xiangqi/stats/<sha256>.txt`，记录胜、负、和、累计对局时长和最近一局结果。游客不记录。
+
+统计在 `ChessFrame.refreshStatus()` 中通过 `resultRecorded` 标记控制每局只记录一次。口径：联机按本地方，人机与单机按红方。
